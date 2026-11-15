@@ -259,11 +259,11 @@ export function renderTemplate(body, vars) {
 }
 export function defaultTemplates() {
   return [
-    { id: 'welcome',      channel: 'whatsapp', active: true, body: 'أهلاً {{first_name}}! انضممت إلى برنامج مكافآت {{business_name}}. رصيدك الآن {{points}}.' },
-    { id: 'reward_ready', channel: 'whatsapp', active: true, body: 'خبر حلو يا {{first_name}} — صار عندك رصيد كافٍ لـ {{reward}} عند {{business_name}}.' },
-    { id: 'tier_up',      channel: 'whatsapp', active: true, body: 'مبروك {{first_name}}! وصلت إلى مستوى {{tier}} في {{business_name}}.' },
-    { id: 'birthday',     channel: 'whatsapp', active: false, body: 'كل عام وأنت بخير {{first_name}}! هديتك بانتظارك في {{business_name}} هذا الأسبوع.' },
-    { id: 'winback',      channel: 'whatsapp', active: false, body: 'اشتقنا لك يا {{first_name}}! رصيدك {{points}} ما زال بانتظارك في {{business_name}}.' },
+    { id: 'welcome',      channel: 'wallet', active: true, body: 'أهلاً {{first_name}}! انضممت إلى برنامج مكافآت {{business_name}}. رصيدك الآن {{points}}.' },
+    { id: 'reward_ready', channel: 'wallet', active: true, body: 'خبر حلو يا {{first_name}} — صار عندك رصيد كافٍ لـ {{reward}} عند {{business_name}}.' },
+    { id: 'tier_up',      channel: 'wallet', active: true, body: 'مبروك {{first_name}}! وصلت إلى مستوى {{tier}} في {{business_name}}.' },
+    { id: 'birthday',     channel: 'wallet', active: false, body: 'كل عام وأنت بخير {{first_name}}! هديتك بانتظارك في {{business_name}} هذا الأسبوع.' },
+    { id: 'winback',      channel: 'wallet', active: false, afterDays: 30, body: 'اشتقنا لك يا {{first_name}}! رصيدك {{points}} ما زال بانتظارك في {{business_name}}.' },
   ];
 }
 

@@ -179,7 +179,7 @@ const en = {
   cp_open_wa: 'Open WhatsApp', cp_empty: 'No campaigns yet. Pick a segment and write a short message.',
   cp_templates: 'Automatic messages', ch_whatsapp: 'WhatsApp', ch_sms: 'SMS', ch_email: 'Email', ch_push: 'Push',
   tp_welcome: 'Welcome', tp_reward_ready: 'Reward ready', tp_tier_up: 'Tier upgrade', tp_birthday: 'Birthday', tp_winback: 'Win-back',
-  tp_hint: 'These send automatically once a messaging provider is connected.',
+  tp_hint: 'Sent automatically to the customer’s card in Apple Wallet or Google Wallet, as a phone notification. Customers who haven’t added the card to a wallet don’t get them.', tp_daily_note: 'Sent at 10:00 in the morning, only to customers who agreed to receive offers.', tp_after: 'Send when they haven’t visited for', tp_when_welcome: 'When the card is added to the phone wallet', tp_when_reward_ready: 'When a new reward becomes available', tp_when_tier_up: 'When the customer moves up a tier', tp_when_birthday: 'On the customer’s birthday', tp_when_winback: 'Once, after a long time without a visit',
   // analytics
   an_title: 'Analytics', an_range: 'Last {n} days', an_by_dow: 'Busiest days', an_by_tier: 'Members by tier', an_by_segment: 'Members by group',
   an_by_staff: 'Purchases by team member', an_by_location: 'Revenue by location', an_return_rate: 'Return rate', an_return_rate_d: 'Members with 2+ visits',
@@ -460,7 +460,7 @@ const ar = {
   cp_open_wa: 'افتح واتساب', cp_empty: 'لا حملات بعد. اختر شريحة واكتب رسالة قصيرة.',
   cp_templates: 'الرسائل التلقائية', ch_whatsapp: 'واتساب', ch_sms: 'رسالة نصية', ch_email: 'بريد', ch_push: 'إشعار',
   tp_welcome: 'الترحيب', tp_reward_ready: 'مكافأة متاحة', tp_tier_up: 'ترقية المستوى', tp_birthday: 'عيد الميلاد', tp_winback: 'استعادة الزبون',
-  tp_hint: 'تُرسل تلقائياً بعد ربط مزوّد الرسائل.',
+  tp_hint: 'تُرسل تلقائياً إلى بطاقة الزبون في Apple Wallet أو Google Wallet كإشعار على الهاتف. الزبائن الذين لم يضيفوا البطاقة إلى المحفظة لا تصلهم.', tp_daily_note: 'تُرسل الساعة ١٠ صباحاً، فقط للزبائن الذين وافقوا على استلام العروض.', tp_after: 'أرسلها إذا لم يزرنا منذ', tp_when_welcome: 'عند إضافة البطاقة إلى محفظة الهاتف', tp_when_reward_ready: 'عندما تصبح مكافأة جديدة متاحة', tp_when_tier_up: 'عند انتقال الزبون إلى مستوى أعلى', tp_when_birthday: 'في يوم ميلاد الزبون', tp_when_winback: 'مرة واحدة بعد غياب طويل',
   an_title: 'التحليلات', an_range: 'آخر {n} يوماً', an_by_dow: 'أكثر الأيام ازدحاماً', an_by_tier: 'الأعضاء حسب المستوى', an_by_segment: 'الأعضاء حسب المجموعة',
   an_by_staff: 'المشتريات حسب الموظف', an_by_location: 'المبيعات حسب الفرع', an_return_rate: 'نسبة العودة', an_return_rate_d: 'أعضاء بزيارتين أو أكثر',
   an_redemption_rate: 'نسبة الاستبدال', an_redemption_rate_d: 'النقاط المستبدلة ÷ المكتسبة', an_avg_visits: 'زيارات لكل عضو',

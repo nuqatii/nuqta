@@ -5,8 +5,10 @@
 //   POST /gwallet/sync?b=<businessId>  → refreshes the business's pass design (name, colours, logo)
 //   GET  /gwallet/logo?b=<businessId>  → the business logo as an image Google can download
 //   /gwallet/apple/...                 → Apple Wallet download + Apple's pass web service (see apple.js)
+//   daily 10:00 (Damascus)             → autoDaily: birthday + win-back messages to wallet passes
 //   POST /gwallet/receipt              → emails a subscription receipt to the owner (admin only, see EMAIL_SETUP.md)
 import { onRequest } from 'firebase-functions/v2/https';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
@@ -29,7 +31,10 @@ const certs = loadAppleCerts({ wwdr: existsSync(WWDR) ? readFileSync(WWDR) : nul
 const firestore = getFirestore();
 const apple = createApple({ firestore, config: CONFIG, certs, push: certs ? createPusher({ certs, topic: CONFIG.APPLE_WALLET?.passTypeId }) : async () => [] });
 
-export const gwallet = onRequest(
-  { region: CONFIG.GOOGLE_WALLET?.region || 'europe-west1', memory: '256MiB', maxInstances: 5, timeoutSeconds: 120 },
-  createHandler({ firestore, google: createGoogle(), config: CONFIG, apple, verifyToken: (t) => getAuth().verifyIdToken(t), L, mailer: createMailer(), receipt, push: createWebPush({ publicKey: CONFIG.PUSH_PUBLIC_KEY }) }),
-);
+const handler = createHandler({ firestore, google: createGoogle(), config: CONFIG, apple, verifyToken: (t) => getAuth().verifyIdToken(t), L, mailer: createMailer(), receipt, push: createWebPush({ publicKey: CONFIG.PUSH_PUBLIC_KEY }) });
+const region = CONFIG.GOOGLE_WALLET?.region || 'europe-west1';
+
+export const gwallet = onRequest({ region, memory: '256MiB', maxInstances: 5, timeoutSeconds: 120 }, handler);
+
+// Birthday and win-back wallet messages, every morning at 10:00 Damascus time (see auto.js).
+export const autoDaily = onSchedule({ schedule: '0 10 * * *', timeZone: 'Asia/Damascus', region, memory: '256MiB', timeoutSeconds: 540, retryCount: 0 }, () => handler.daily());

@@ -622,7 +622,7 @@ export function createService({ db, auth, mode }) {
       return out;
     },
     async listTemplates(bid) { await need(bid, 'campaigns'); return db.list(P.sub(bid, 'templates')); },
-    async saveTemplate(bid, t) { await need(bid, 'campaigns'); await db.set(P.sub(bid, 'templates', t.id), { channel: t.channel, body: L.clampStr(t.body, 1000), active: !!t.active }); },
+    async saveTemplate(bid, t) { await need(bid, 'campaigns'); await db.set(P.sub(bid, 'templates', t.id), { channel: 'wallet', body: L.clampStr(t.body, 440), active: !!t.active, ...(t.id === 'winback' ? { afterDays: [14, 21, 30, 45, 60, 90].includes(Number(t.afterDays)) ? Number(t.afterDays) : 30 } : {}) }); },
 
     // ── Locations & audit ──────────────────────────────────
     async listLocations(bid) { return db.list(P.sub(bid, 'locations')); },

@@ -2,6 +2,7 @@
 import { buildClass, buildObject, classIdFor, objectIdFor, saveClaims } from './pass.js';
 import { saveUrl, messageWindow } from './google.js';
 import { stampsPng } from './stamps.js';
+import { eventMessages, dailyMessages } from './auto.js';
 
 const TOKEN_RE = /^[A-Za-z0-9]{16,64}$/;
 const ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
@@ -20,6 +21,65 @@ export function createHandler({ firestore, google, config, apple = null, verifyT
 
   // Online ordering (pilot) is on for a business only when the platform switch and its own switch are both on.
   const orderingFor = async (b) => !!(b?.features?.ordering && (await get('platform/settings'))?.features?.ordering);
+
+  // ── Automatic messages (see auto.js) ──
+  const templatesOf = async (bid) => Object.fromEntries((await firestore.collection(`businesses/${bid}/templates`).get()).docs.map((d) => [d.id, d.data()]));
+  const sameAuto = (a, b) => JSON.stringify(a || {}) === JSON.stringify(b || {});
+  // Puts messages on the customer's saved passes. Google: one pass message each; Apple: the "Messages" line, then a push.
+  async function deliver(token, card, business, messages, { notify = true, header = business.name, touchApple = true } = {}) {
+    const out = { google: null, apple: 0 };
+    if (!messages.length) return out;
+    const iss = issuerId(); const stamp = Date.now();
+    if (card.walletGoogle && iss) {
+      for (const [k, m] of messages.entries()) {
+        const r = await google.addMessage(objectIdFor(iss, card), { id: `a${stamp}_${k}_${m.id}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 60), header: String(header || '').slice(0, 60), body: m.body.slice(0, 500), displayInterval: messageWindow(m.days || 7, stamp) }, notify).catch((e) => { console.error('auto google', e.message); return null; });
+        out.google = out.google || r;
+      }
+    }
+    if (card.walletApple && apple?.enabled()) {
+      await firestore.doc(`cards/${token}`).set({ walletMsg: { text: messages.map((m) => m.body).join('\n').slice(0, 440), at: stamp } }, { merge: true });
+      if (touchApple) out.apple = await apple.touch(token, card);
+    }
+    return out;
+  }
+  // Welcome / reward ready / tier up, after the card changed. `adding` = the card is being added to a wallet right now.
+  async function autoEvents(token, d, { adding = false } = {}) {
+    if (!L || d.card.deleted || !L.canOperate(d.business)) return [];
+    const { messages, auto } = eventMessages({ L, card: d.card, business: d.business, rewards: d.rewards, templates: await templatesOf(d.card.businessId), adding });
+    if (!sameAuto(auto, d.card.auto)) { await firestore.doc(`cards/${token}`).set({ auto }, { merge: true }); d.card.auto = auto; }
+    return messages;
+  }
+  // Birthday and win-back, once a day for every business (scheduled in index.js).
+  async function daily(now = Date.now()) {
+    const out = { businesses: 0, sent: 0 };
+    if (!L) return out;
+    const bizDocs = (await firestore.collection('businesses').get()).docs;
+    for (const bd of bizDocs) {
+      const bid = bd.id; const business = bd.data();
+      try {
+        if (!L.canOperate(business, now)) continue;
+        const templates = await templatesOf(bid);
+        if (!templates.birthday?.active && !templates.winback?.active) continue;
+        out.businesses++;
+        const col = firestore.collection(`businesses/${bid}/customers`);
+        const seen = new Map();
+        for (const f of ['walletGoogle', 'walletApple']) for (const x of (await col.where(f, '==', true).get()).docs) seen.set(x.id, x.data());
+        const rewards = await rewardsOf(bid);
+        for (const customer of seen.values()) {
+          if (!customer.marketingConsent || !TOKEN_RE.test(customer.cardToken || '')) continue;
+          const card = await get(`cards/${customer.cardToken}`);
+          if (!card || card.deleted) continue;
+          const { messages, auto } = dailyMessages({ L, card, customer, business, rewards, templates, now });
+          if (!messages.length) continue;
+          await firestore.doc(`cards/${customer.cardToken}`).set({ auto }, { merge: true });
+          await deliver(customer.cardToken, card, business, messages);
+          out.sent += messages.length;
+        }
+      } catch (e) { console.error('auto daily', bid, e.message); }
+    }
+    console.log('auto daily', JSON.stringify(out));
+    return out;
+  }
 
   async function loadCard(token) {
     if (!TOKEN_RE.test(token || '')) return null;
@@ -60,6 +120,10 @@ export function createHandler({ firestore, google, config, apple = null, verifyT
     await google.upsertObject(obj);
     const t = Date.now();
     await firestore.doc(`cards/${token}`).set({ walletGoogle: true, walletStatus: 'google', walletGoogleAt: t }, { merge: true });
+    try {   // welcome message, shown on the pass as it is saved (no notification: the customer is looking at it)
+      const welcome = await autoEvents(token, d, { adding: true });
+      if (welcome.length) await deliver(token, { ...d.card, walletGoogle: true, walletApple: false }, d.business, welcome, { notify: false });
+    } catch (e) { console.error('auto welcome', e.message); }
     await firestore.doc(`businesses/${bid}/customers/${d.card.customerId}`).set({ walletGoogle: true }, { merge: true }).catch(() => {});
     const jwt = await google.signJwt(saveClaims({ serviceEmail: await google.serviceEmail(), objectId: obj.id, origins: [new URL(siteUrl).origin] }));
     res.set('Cache-Control', 'no-store').redirect(302, saveUrl(jwt));
@@ -72,8 +136,12 @@ export function createHandler({ firestore, google, config, apple = null, verifyT
     const jobs = [];
     if (token) {
       const d = await loadCard(token);
-      if (d && iss && d.card.walletGoogle) jobs.push(orderingFor(d.business).then((ordering) => google.updateObjectIfExists(buildObject({ issuerId: iss, token, ...d, siteUrl, heroUrl: heroUrlFor(d.card.businessId, d.business), ordering }))));
-      if (d && apple?.enabled() && d.card.walletApple) jobs.push(apple.touch(token, d.card));
+      const auto = d ? await autoEvents(token, d).catch((e) => { console.error('auto', e.message); return []; }) : [];
+      if (d && iss && d.card.walletGoogle) jobs.push(orderingFor(d.business).then(async (ordering) => {
+        await google.updateObjectIfExists(buildObject({ issuerId: iss, token, ...d, siteUrl, heroUrl: heroUrlFor(d.card.businessId, d.business), ordering }));
+        if (auto.length) await deliver(token, { ...d.card, walletApple: false }, d.business, auto);
+      }));
+      if (d && apple?.enabled() && d.card.walletApple) jobs.push((auto.length ? deliver(token, { ...d.card, walletGoogle: false }, d.business, auto, { touchApple: false }) : Promise.resolve()).then(() => apple.touch(token, d.card)));
     } else if (ID_RE.test(bid)) {
       const business = await get(`businesses/${bid}`);
       if (business && iss) jobs.push(google.getClass(classIdFor(iss, bid)).then(async (c) => c && google.upsertClass(buildClass({ issuerId: iss, bid, business, logoUrl: logoUrl(bid, business), locations: await locationsOf(bid) }))));
@@ -225,7 +293,7 @@ export function createHandler({ firestore, google, config, apple = null, verifyT
     return res.status(200).json({ sent: pushed > 0 || appleN > 0 || r !== 'missing', pushed, apple: appleN, result: r });
   }
 
-  return async function handler(req, res) {
+  const handler = async function handler(req, res) {
     res.set('Access-Control-Allow-Origin', '*');
     res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -233,7 +301,12 @@ export function createHandler({ firestore, google, config, apple = null, verifyT
     const path = String(req.path || '/').replace(/^\/gwallet(?=\/|$)/, '');
     if (path.startsWith('/apple/') || path === '/apple') {
       if (!apple) return res.status(503).send('Apple Wallet is not set up yet.');
-      try { return await apple.route(req, res, path.slice('/apple'.length)); }
+      const sub = path.slice('/apple'.length);
+      if (/^\/pass\/?$/.test(sub) && req.method === 'GET') {   // welcome message goes on the back of a newly added pass
+        try { const d = await loadCard(String(req.query?.t || '')); if (d && !d.card.deleted && apple.enabled()) { const w = await autoEvents(String(req.query.t), d, { adding: true }); if (w.length) await deliver(String(req.query.t), { ...d.card, walletApple: true, walletGoogle: false }, d.business, w, { touchApple: false }); } }
+        catch (e) { console.error('auto welcome apple', e.message); }
+      }
+      try { return await apple.route(req, res, sub); }
       catch (e) { console.error('apple', e); return res.status(500).send(''); }
     }
     const route = path.replace(/\/+$/, '').split('/').pop();
@@ -253,5 +326,6 @@ export function createHandler({ firestore, google, config, apple = null, verifyT
       return page(res, 500, 'Could not add the card to Google Wallet. Please try again in a minute.', 'تعذّرت إضافة البطاقة إلى محفظة Google. حاول بعد دقيقة.');
     }
   };
+  handler.daily = daily;
+  return handler;
 }
-

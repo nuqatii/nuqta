@@ -22,15 +22,20 @@ export default async function campaigns(ctx, el) {
       <span class="chip ${c.status === 'ready' || c.status === 'sent' ? 'ok' : ''}">${c.status === 'sent' ? t('gw_sent_chip', { n: fmtNum((c.walletSent || 0) + (c.walletSilent || 0)) }) : c.status === 'ready' ? t('cp_ready', { n: fmtNum(c.recipients) }) : t('cp_draft')}</span></li>`).join('')}</ul>` : empty(t('cp_empty'))}</div></section>`;
     body.querySelectorAll('[data-id]').forEach((li) => (li.onclick = () => editor(list.find((c) => c.id === li.dataset.id))));
   }
+  const ORDER = ['welcome', 'reward_ready', 'tier_up', 'birthday', 'winback'];
+  templates.sort((a, c) => ORDER.indexOf(a.id) - ORDER.indexOf(c.id));
   function drawTemplates() {
     body.innerHTML = `<div class="note" style="margin-bottom:14px">${icon('info')}<span>${t('tp_hint')}</span></div>
-    <div class="stack">${templates.map((tp) => `<section class="panel"><div class="panel-h"><h3>${t('tp_' + tp.id)}</h3>
+    <div class="stack">${templates.map((tp) => `<section class="panel"><div class="panel-h"><div><h3>${t('tp_' + tp.id)}</h3><div class="small muted">${t('tp_when_' + tp.id)}</div></div>
       <label class="switch"><input type="checkbox" data-on="${tp.id}" ${tp.active ? 'checked' : ''} aria-label="${t('active')}"><i></i></label></div>
-      <div class="panel-b stack" style="gap:8px"><textarea class="input" data-body="${tp.id}" rows="2">${esc(tp.body)}</textarea>
+      <div class="panel-b stack" style="gap:8px"><textarea class="input" data-body="${tp.id}" rows="2" maxlength="440">${esc(tp.body)}</textarea>
+      ${tp.id === 'winback' ? `<label class="field row" style="gap:8px;align-items:center"><span class="small">${t('tp_after')}</span><select class="input" data-after style="width:auto">${[14, 21, 30, 45, 60, 90].map((d) => `<option value="${d}" ${(tp.afterDays || 30) === d ? 'selected' : ''}>${t('gw_days_n', { n: d })}</option>`).join('')}</select></label>` : ''}
+      ${tp.id === 'birthday' || tp.id === 'winback' ? `<p class="tiny muted">${t('tp_daily_note')}</p>` : ''}
       <div class="spread"><span class="small muted">${esc(renderTemplate(tp.body, sampleVars(customers[0])))}</span><button class="btn sm" data-save="${tp.id}">${t('save')}</button></div></div></section>`).join('')}</div>`;
     body.querySelectorAll('[data-save]').forEach((x) => (x.onclick = async () => {
       const tp = templates.find((y) => y.id === x.dataset.save);
       tp.body = $(`[data-body="${tp.id}"]`, body).value; tp.active = $(`[data-on="${tp.id}"]`, body).checked;
+      if (tp.id === 'winback') tp.afterDays = Number($('[data-after]', body)?.value) || 30;
       try { await ctx.S.saveTemplate(ctx.bid, tp); toast(t('saved')); drawTemplates(); } catch (e) { showError(e); }
     }));
     body.querySelectorAll('[data-on]').forEach((x) => (x.onchange = async () => {
