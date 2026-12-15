@@ -400,7 +400,7 @@ export function createService({ db, auth, mode }) {
     async getCard(token) {
       const card = await db.get(P.card(token)); if (!card || card.deleted) return null;
       const [business, rewards, platform] = await Promise.all([S.getBusiness(card.businessId), S.listRewards(card.businessId), db.get('platform/settings').catch(() => null)]);
-      return { card, business, rewards: rewards.filter((r) => L.rewardIsLive(r)), ordering: L.orderingOn(platform, business) };
+      return { card, business, rewards: rewards.filter((r) => L.rewardIsLive(r)), ordering: L.orderingOn(platform, business), delivery: L.deliveryOpen(platform, business) };
     },
 
     // ── Online ordering (pilot; off unless the admin switches it on) ──
@@ -417,10 +417,19 @@ export function createService({ db, auth, mode }) {
     async setOrderSettings(bid, patch) {
       await need(bid, 'menu');
       const cur = (await db.get(P.biz(bid)))?.orderSettings || {};
-      await db.update(P.biz(bid), { orderSettings: { ...cur, ...('paused' in patch ? { paused: !!patch.paused } : {}), ...('stampPer' in patch ? { stampPer: patch.stampPer === 'item' ? 'item' : 'order' } : {}) } });
+      const next = { ...cur };
+      if ('paused' in patch) next.paused = !!patch.paused;
+      if ('stampPer' in patch) next.stampPer = patch.stampPer === 'item' ? 'item' : 'order';
+      if ('deliveryPaused' in patch) next.deliveryPaused = !!patch.deliveryPaused;
+      if ('leadMinutes' in patch) next.leadMinutes = L.LEAD_CHOICES.includes(Number(patch.leadMinutes)) ? Number(patch.leadMinutes) : 0;
+      if ('hours' in patch) next.hours = L.cleanHours(patch.hours);
+      if ('deliveryMin' in patch) next.deliveryMin = Math.max(0, Number(patch.deliveryMin) || 0);
+      if ('deliveryAreas' in patch) next.deliveryAreas = (patch.deliveryAreas || []).filter((a) => String(a?.name || '').trim()).slice(0, 40)
+        .map((a) => ({ id: String(a.id || L.randomString(6)).replace(/[^A-Za-z0-9]/g, '').slice(0, 12) || L.randomString(6), name: L.clampStr(a.name, 40), fee: Math.max(0, Number(a.fee) || 0) }));
+      await db.update(P.biz(bid), { orderSettings: next });
     },
     // A customer orders from their card (no login: the secret card link is their identity).
-    async placeOrder(token, { items, note, pickup }) {
+    async placeOrder(token, { items, note, pickup, type = 'pickup', when = null, address = null }) {
       const card = await db.get(P.card(token)); if (!card || card.deleted) fail('not-found');
       const bid = card.businessId;
       const [b, menu, mine, platform] = await Promise.all([S.getBusiness(bid), S.listMenu(bid), db.list(`cards/${token}/orders`), db.get('platform/settings').catch(() => null)]);
@@ -430,15 +439,35 @@ export function createService({ db, auth, mode }) {
       if (mine.filter((o) => L.ORDER_OPEN.includes(o.status)).length >= L.MAX_OPEN_ORDERS) fail('too-many-orders');
       const priced = L.priceOrder(items, menu);
       if (!priced.lines.length) fail('empty-order');
-      const id = db.newId(); const t = now();
+      const t = now();
+      // Ready time: as soon as possible, or a time the customer picked.
+      let whenTs = null;
+      if (when) { if (!L.whenOk(b, when, t)) fail('bad-time'); whenTs = Math.round(Number(when)); }
+      else if (!L.asapOk(b, t)) fail('closed-now');
+      // Delivery: only where the admin and the business have it on, to an area on their list.
+      let addr = null, fee = 0;
+      if (type === 'delivery') {
+        if (!L.deliveryOpen(platform, b)) fail('delivery-off');
+        const area = L.deliveryAreas(b).find((a) => a.id === address?.areaId); if (!area) fail('delivery-area');
+        const details = L.clampStr(address?.details, 200), phone = L.clampStr(address?.phone, 30);
+        if (!details || !phone) fail('delivery-address');
+        if (priced.total < (Number(b.orderSettings?.deliveryMin) || 0)) fail('delivery-min');
+        // A first-time customer can have one delivery on the way at a time (stops prank orders).
+        if (!(card.visits > 0) && mine.some((o) => o.type === 'delivery' && L.ORDER_OPEN.includes(o.status))) fail('first-delivery-limit');
+        fee = Math.max(0, Number(area.fee) || 0);
+        const lat = Number(address?.lat), lng = Number(address?.lng);
+        addr = { areaId: area.id, area: area.name, details, landmark: L.clampStr(address?.landmark, 120), phone, ...(Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 } : {}) };
+      } else type = 'pickup';
+      const total = Math.round((priced.total + fee) * 100) / 100;
+      const id = db.newId();
       const code = L.randomString(3, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789');
       const order = { businessId: bid, customerId: card.customerId, cardToken: token, firstName: card.firstName || '', memberNumber: card.memberNumber || '',
-        code, items: priced.lines, total: priced.total, count: priced.count, note: L.clampStr(note, 200), pickup: L.clampStr(pickup, 40), status: 'new', createdAt: t, updatedAt: t };
+        code, items: priced.lines, subtotal: priced.total, deliveryFee: fee, total, count: priced.count, note: L.clampStr(note, 200), pickup: L.clampStr(pickup, 40), type, when: whenTs, ...(addr ? { address: addr } : {}), status: 'new', createdAt: t, updatedAt: t };
       await db.batch([
         { op: 'set', path: P.sub(bid, 'orders', id), data: order },
-        { op: 'set', path: `cards/${token}/orders/${id}`, data: { businessId: bid, code, items: priced.lines, total: priced.total, count: priced.count, note: order.note, pickup: order.pickup, status: 'new', createdAt: t, updatedAt: t } },
+        { op: 'set', path: `cards/${token}/orders/${id}`, data: { businessId: bid, code, items: priced.lines, subtotal: priced.total, deliveryFee: fee, total, count: priced.count, note: order.note, pickup: order.pickup, type, when: whenTs, ...(addr ? { address: addr } : {}), status: 'new', createdAt: t, updatedAt: t } },
       ]);
-      return { id, code, total: priced.total };
+      return { id, code, total };
     },
     // The customer's phone asks to be notified when an order is ready (web push subscription).
     async savePushSubscription(token, sub) {
@@ -459,7 +488,7 @@ export function createService({ db, auth, mode }) {
       ]);
     },
     watchMyOrders(token, onData) { return db.watch(`cards/${token}/orders`, { orderBy: ['createdAt', 'desc'], limit: 10 }, onData); },
-    async watchOrders(bid, onData) { await need(bid, 'orders'); return db.watch(P.sub(bid, 'orders'), { where: [['createdAt', '>=', now() - 2 * L.DAY]], orderBy: ['createdAt', 'desc'] }, onData); },
+    async watchOrders(bid, onData) { await need(bid, 'orders'); return db.watch(P.sub(bid, 'orders'), { where: [['createdAt', '>=', now() - (L.MAX_DAYS_AHEAD + 2) * L.DAY]], orderBy: ['createdAt', 'desc'] }, onData); },   // scheduled orders can be placed up to a week ahead
     // Staff move an order along. "Collected" records the purchase, so points/stamps follow the business's own program.
     async setOrderStatus(bid, id, status, { reason } = {}) {
       await need(bid, 'orders');
@@ -472,7 +501,7 @@ export function createService({ db, auth, mode }) {
       if (status === 'collected') {
         const b = await S.getBusiness(bid);
         const qty = b.orderSettings?.stampPer === 'item' ? o.count || 1 : 1;
-        const r = await S.recordPurchase(bid, { customerId: o.customerId, amount: o.total, qty });
+        const r = await S.recordPurchase(bid, { customerId: o.customerId, amount: o.subtotal ?? o.total, qty });   // the delivery fee earns no points
         patch.activityId = r.id; earned = r.earned;
       }
       await db.batch([
@@ -490,7 +519,7 @@ export function createService({ db, auth, mode }) {
     // Admin switches for the pilot.
     async adminSetFeature(bid, key, on) {
       if (!(await S.isPlatformAdmin())) fail('permission-denied');
-      if (key !== 'ordering') fail('invalid');
+      if (!['ordering', 'delivery'].includes(key)) fail('invalid');
       const b = await db.get(P.biz(bid)); if (!b) fail('not-found');
       await db.update(P.biz(bid), { features: { ...(b.features || {}), [key]: !!on } });
       walletPing('b=' + encodeURIComponent(bid) + '&objects=1');   // saved Google passes get / lose the "Order ahead" link

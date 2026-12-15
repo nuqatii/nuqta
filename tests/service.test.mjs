@@ -255,3 +255,68 @@ test('online ordering: off by default; with both switches on a customer orders a
   await S.adminSetPlatformFeature('ordering', false);
   assert.equal((await S.getCard(DEMO_CARD)).ordering, false);
 });
+
+test('delivery and scheduled orders: admin switch, business pause, area fees, minimum, opening hours, notice', async () => {
+  const L = await import('../assets/js/core/loyalty.js');
+  await S.signOut(); await S.signIn('admin@nuqta.demo', 'demo1234');
+  await S.adminSetPlatformFeature('ordering', true);
+  const bid = (await S.getCard(DEMO_CARD)).card.businessId;
+  const item = (await S.listMenu(bid)).find((m) => m.name === 'Margherita').id;
+  const addr = (areaId) => ({ areaId, details: 'Al-Jalaa St, Bldg 12', landmark: 'next to the pharmacy', phone: '0944 123 456', lat: 33.51, lng: 36.27 });
+  // clear the open orders left by the previous test
+  await S.signOut(); await S.signIn('staff@joespizza.demo', 'demo1234');
+  for (const o of (await S.db.list(`businesses/${bid}/orders`)).filter((x) => L.ORDER_OPEN.includes(x.status))) await S.setOrderStatus(bid, o.id, 'declined', { reason: 'test' });
+
+  await assert.rejects(S.placeOrder(DEMO_CARD, { items: [{ id: item, qty: 2 }], type: 'delivery', address: addr('x') }), /delivery-off/);   // admin hasn't turned it on
+  await S.signOut(); await S.signIn('admin@nuqta.demo', 'demo1234');
+  await S.adminSetFeature(bid, 'delivery', true);
+  assert.equal((await S.getCard(DEMO_CARD)).delivery, false);   // no areas yet
+  await S.signOut(); await S.signIn('owner@joespizza.demo', 'demo1234');
+  await S.setOrderSettings(bid, { deliveryAreas: [{ name: 'Mazzeh', fee: 15000 }, { name: 'Malki', fee: 20000 }, { name: '  ', fee: 1 }], deliveryMin: 3000, leadMinutes: 60, hours: null });
+  const os = (await S.getBusiness(bid)).orderSettings;
+  assert.equal(os.deliveryAreas.length, 2); assert.equal(os.leadMinutes, 60);
+  const mazzeh = os.deliveryAreas[0].id;
+  assert.equal((await S.getCard(DEMO_CARD)).delivery, true);
+
+  await assert.rejects(S.placeOrder(DEMO_CARD, { items: [{ id: item, qty: 2 }], type: 'delivery', address: addr('nope') }), /delivery-area/);
+  await assert.rejects(S.placeOrder(DEMO_CARD, { items: [{ id: item, qty: 2 }], type: 'delivery', address: { areaId: mazzeh, details: '', phone: '' } }), /delivery-address/);
+  await assert.rejects(S.placeOrder(DEMO_CARD, { items: [{ id: item, qty: 1 }], type: 'delivery', address: addr(mazzeh) }), /delivery-min/);   // 2,500 < 3,000
+  const d = await S.placeOrder(DEMO_CARD, { items: [{ id: item, qty: 2 }], type: 'delivery', address: addr(mazzeh) });
+  assert.equal(d.total, 20000);
+  const saved = await S.db.get(`businesses/${bid}/orders/${d.id}`);
+  assert.deepEqual([saved.type, saved.subtotal, saved.deliveryFee, saved.address.area, saved.address.lat, saved.when], ['delivery', 5000, 15000, 'Mazzeh', 33.51, null]);
+  assert.equal((await S.db.get(`cards/${DEMO_CARD}/orders/${d.id}`)).address.phone, '0944 123 456');
+
+  // A first-time customer gets one delivery at a time.
+  const visits = (await S.db.get(`cards/${DEMO_CARD}`)).visits;
+  await S.db.update(`cards/${DEMO_CARD}`, { visits: 0 });
+  await assert.rejects(S.placeOrder(DEMO_CARD, { items: [{ id: item, qty: 2 }], type: 'delivery', address: addr(mazzeh) }), /first-delivery-limit/);
+  await S.db.update(`cards/${DEMO_CARD}`, { visits });
+
+  // Ready time: at least the business's notice (60 min), inside opening hours.
+  const b = await S.getBusiness(bid);
+  await assert.rejects(S.placeOrder(DEMO_CARD, { items: [{ id: item, qty: 1 }], when: Date.now() + 20 * 60000 }), /bad-time/);
+  const slot = L.orderSlots(b)[1].times[3];
+  const sch = await S.placeOrder(DEMO_CARD, { items: [{ id: item, qty: 1 }], when: slot });
+  assert.equal((await S.db.get(`businesses/${bid}/orders/${sch.id}`)).when, slot);
+  const hhmm = (ms) => { const x = new Date(ms); return `${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
+  await S.setOrderSettings(bid, { hours: { open: hhmm(Date.now() + 2 * 3600e3), close: hhmm(Date.now() + 4 * 3600e3) }, leadMinutes: 0 });
+  await assert.rejects(S.placeOrder(DEMO_CARD, { items: [{ id: item, qty: 1 }] }), /closed-now/);   // closed: must choose a time
+  await S.setOrderSettings(bid, { hours: null });
+
+  // Staff: "out for delivery", then "delivered" — points on the items only, not the fee.
+  await S.signOut(); await S.signIn('staff@joespizza.demo', 'demo1234');
+  await S.setOrderStatus(bid, d.id, 'accepted'); await S.setOrderStatus(bid, d.id, 'ready');
+  const r = await S.setOrderStatus(bid, d.id, 'collected');
+  const actId = (await S.db.get(`businesses/${bid}/orders/${d.id}`)).activityId;
+  const act = (await S.db.list(`businesses/${bid}/activity`)).find((a) => a.id === actId);
+  assert.equal(act.amount, 5000); assert.ok(r.earned > 0);
+
+  // The business pauses delivery when it's busy; pickup still works.
+  await S.signOut(); await S.signIn('owner@joespizza.demo', 'demo1234');
+  await S.setOrderSettings(bid, { deliveryPaused: true });
+  assert.equal((await S.getCard(DEMO_CARD)).delivery, false);
+  await assert.rejects(S.placeOrder(DEMO_CARD, { items: [{ id: item, qty: 2 }], type: 'delivery', address: addr(mazzeh) }), /delivery-off/);
+  await S.signOut(); await S.signIn('admin@nuqta.demo', 'demo1234');
+  await S.adminSetPlatformFeature('ordering', false);
+});

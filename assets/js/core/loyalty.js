@@ -21,6 +21,52 @@ export const can = (role, area) => !!PERMISSIONS[role]?.includes(area);
 // ── Online ordering (pilot) ─────────────────────────────
 // On only when the platform admin has switched it on for the platform AND for this business.
 export const orderingOn = (platform, b) => !!(platform?.features?.ordering && b?.features?.ordering);
+// Delivery: the admin turns it on per business (features.delivery); the business can pause it when busy.
+export const deliveryOn = (platform, b) => orderingOn(platform, b) && !!b?.features?.delivery;
+export const deliveryAreas = (b) => (Array.isArray(b?.orderSettings?.deliveryAreas) ? b.orderSettings.deliveryAreas : []).filter((a) => a && a.id && a.name);
+export const deliveryOpen = (platform, b) => deliveryOn(platform, b) && !b?.orderSettings?.deliveryPaused && deliveryAreas(b).length > 0;
+export const isDelivery = (o) => o?.type === 'delivery';
+
+// Ready time. leadMinutes = the least notice the business needs; hours = { open: '09:00', close: '23:30' } or none (always open).
+export const LEAD_CHOICES = [0, 15, 30, 60, 120, 180, 360, 1440, 2880];
+export const SLOT_MIN = 15;
+export const MAX_DAYS_AHEAD = 7;
+const hm = (x) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(x || '')); return m ? Math.min(24 * 60, Number(m[1]) * 60 + Number(m[2])) : null; };
+export function cleanHours(h) {
+  const open = hm(h?.open), close = hm(h?.close);
+  if (open == null || close == null || open === close) return null;
+  const f = (n) => `${String(Math.floor(n / 60) % 24).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  return { open: f(open), close: close === 24 * 60 ? '24:00' : f(close) };
+}
+// Is the business open at this moment (local time)? A closing time before the opening time runs past midnight.
+export function isOpenAt(hours, ts) {
+  const h = cleanHours(hours); if (!h) return true;
+  const d = new Date(ts); const m = d.getHours() * 60 + d.getMinutes();
+  const o = hm(h.open), c = hm(h.close);
+  return o < c ? m >= o && m < c : m >= o || m < c;
+}
+export const leadOf = (b) => (LEAD_CHOICES.includes(Number(b?.orderSettings?.leadMinutes)) ? Number(b.orderSettings.leadMinutes) : 0);
+// "As soon as possible" is offered when the business needs less than a day and is open now.
+export const asapOk = (b, now = Date.now()) => leadOf(b) < 1440 && isOpenAt(b?.orderSettings?.hours, now);
+// The times a customer can choose, grouped by day: [{ day: <midnight ms>, times: [ms, …] }].
+export function orderSlots(b, now = Date.now(), days = MAX_DAYS_AHEAD) {
+  const step = SLOT_MIN * 60000;
+  const first = Math.ceil((now + leadOf(b) * 60000 + 5 * 60000) / step) * step;
+  const end = new Date(now); end.setHours(0, 0, 0, 0); end.setDate(end.getDate() + days + 1);
+  const out = [];
+  for (let ts = first; ts < end.getTime(); ts += step) {
+    if (!isOpenAt(b?.orderSettings?.hours, ts)) continue;
+    const day = new Date(ts); day.setHours(0, 0, 0, 0);
+    let g = out[out.length - 1]; if (!g || g.day !== day.getTime()) { g = { day: day.getTime(), times: [] }; out.push(g); }
+    g.times.push(ts);
+  }
+  return out;
+}
+export function whenOk(b, when, now = Date.now()) {
+  const ts = Number(when);
+  return Number.isFinite(ts) && ts >= now + leadOf(b) * 60000 - 2 * 60000 && ts <= now + (MAX_DAYS_AHEAD + 1) * DAY && isOpenAt(b?.orderSettings?.hours, ts);
+}
+
 export const ORDER_OPEN = ['new', 'accepted', 'ready'];          // still in progress
 export const ORDER_STATUSES = ['new', 'accepted', 'ready', 'collected', 'declined', 'cancelled'];
 export const MAX_OPEN_ORDERS = 3;                                // per card at a time

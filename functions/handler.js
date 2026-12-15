@@ -265,12 +265,15 @@ export function createHandler({ firestore, google, config, apple = null, verifyT
     if (!card || card.deleted) return res.status(200).json({ sent: false });
     const b = await get(`businesses/${bid}`); const ar = (b?.lang || 'ar') !== 'en';
     const ready = o.status === 'ready';
+    const dlv = o.type === 'delivery';   // "ready" on a delivery order means it left with the driver
+    const readyTitle = dlv ? (ar ? `طلبك #${o.code} في الطريق إليك 🛵` : `Order #${o.code} is on its way 🛵`) : (ar ? `طلبك #${o.code} جاهز ☕` : `Order #${o.code} is ready ☕`);
+    const readyBody = dlv ? (ar ? `طلبك من ${b?.name || ''} خرج للتوصيل.` : `Your order from ${b?.name || ''} is out for delivery.`) : (ar ? `أظهر بطاقتك في ${b?.name || ''} لاستلام طلبك.` : `Show your card at ${b?.name || ''} to collect it.`);
     // 1) Instant phone notification (web push) to every device that asked for it on this card.
     let pushed = 0;
     if (push?.enabled()) {
       const subs = (await firestore.collection(`cards/${o.cardToken}/push`).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
-      const title = ready ? (ar ? `طلبك #${o.code} جاهز ☕` : `Order #${o.code} is ready ☕`) : (ar ? `تعذّر قبول الطلب #${o.code}` : `Order #${o.code} was declined`);
-      const body = ready ? (ar ? `أظهر بطاقتك في ${b?.name || ''} لاستلام طلبك.` : `Show your card at ${b?.name || ''} to collect it.`) : (o.reason || (ar ? 'تواصل مع المحل للتفاصيل.' : 'Please contact the shop for details.'));
+      const title = ready ? readyTitle : (ar ? `تعذّر قبول الطلب #${o.code}` : `Order #${o.code} was declined`);
+      const body = ready ? readyBody : (o.reason || (ar ? 'تواصل مع المحل للتفاصيل.' : 'Please contact the shop for details.'));
       const r1 = await push.notifyAll(subs, { title, body, tag: `order-${oid}`, url: `${siteUrl}rewards.html?c=${o.cardToken}#order` });
       pushed = r1.sent;
       await Promise.all(r1.gone.map((id) => firestore.doc(`cards/${o.cardToken}/push/${id}`).delete?.().catch(() => {})));
@@ -278,7 +281,7 @@ export function createHandler({ firestore, google, config, apple = null, verifyT
     // 2) Apple Wallet: the pass's "Your order" line changes, and iPhone shows it as a notification within seconds.
     let appleN = 0;
     if (card.walletApple && apple?.enabled()) {
-      const text = ready ? (ar ? `#${o.code} جاهز ☕ أظهر بطاقتك للاستلام` : `#${o.code} is ready ☕ Show your card to collect it`) : (ar ? `تعذّر قبول الطلب #${o.code}` : `Order #${o.code} was declined`);
+      const text = ready ? (dlv ? (ar ? `#${o.code} في الطريق إليك 🛵` : `#${o.code} is on its way 🛵`) : (ar ? `#${o.code} جاهز ☕ أظهر بطاقتك للاستلام` : `#${o.code} is ready ☕ Show your card to collect it`)) : (ar ? `تعذّر قبول الطلب #${o.code}` : `Order #${o.code} was declined`);
       await firestore.doc(`cards/${o.cardToken}`).set({ orderMsg: { text, at: Date.now() } }, { merge: true });
       appleN = await apple.touch(o.cardToken, card).catch((e) => { console.error('apple order', e.message); return 0; });
     }
@@ -286,8 +289,8 @@ export function createHandler({ firestore, google, config, apple = null, verifyT
     if (!ready || !issuerId() || !card.walletGoogle) return res.status(200).json({ sent: pushed > 0 || appleN > 0, pushed, apple: appleN });
     const r = await google.addMessage(objectIdFor(issuerId(), card), {
       id: `ready_${oid}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 60),
-      header: ar ? `طلبك #${o.code} جاهز ☕` : `Order #${o.code} is ready ☕`,
-      body: ar ? `أظهر بطاقتك في ${b?.name || ''} لاستلام طلبك.` : `Show your card at ${b?.name || ''} to collect it.`,
+      header: readyTitle,
+      body: readyBody,
       displayInterval: messageWindow(1),
     }, true);
     return res.status(200).json({ sent: pushed > 0 || appleN > 0 || r !== 'missing', pushed, apple: appleN, result: r });

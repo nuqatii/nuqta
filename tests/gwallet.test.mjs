@@ -282,6 +282,13 @@ test('order ready: instant phone notification (web push) to every saved device, 
   assert.equal(delivered[0][1].title, 'Order #Q2M is ready ☕');
   assert.match(delivered[0][1].url, new RegExp(`rewards\\.html\\?c=${TOKEN}#order$`));
   assert.equal(createWebPush({ publicKey: 'PUB', privateKey: '' }).enabled(), false);   // off until the secret exists
+  // A delivery order that is "ready" has left with the driver: the message says so.
+  docs['businesses/urban01/orders/ord3'] = { status: 'ready', code: 'D7K', cardToken: TOKEN, type: 'delivery' };
+  delivered.length = 0;
+  const res2 = fakeRes();
+  await h({ method: 'POST', path: '/gwallet/order-ready', query: {}, body: { bid: 'urban01', oid: 'ord3' }, headers: { authorization: 'Bearer u_staff' } }, res2);
+  assert.equal(delivered[0][1].title, 'Order #D7K is on its way 🛵');
+  assert.match(delivered[0][1].body, /out for delivery/);
 });
 
 test('campaign messages reach Apple Wallet too: the pass "Messages" line changes and the iPhone is pushed', async () => {

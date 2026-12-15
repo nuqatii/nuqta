@@ -230,6 +230,7 @@ async function render() {
         </ul>
         <div class="hr" style="margin:12px 0"></div>
         <label class="check"><input type="checkbox" id="dOrdering" ${b.features?.ordering ? 'checked' : ''}><span><b>${t('ad_ft_ordering')}</b><br><span class="small muted">${settings.features?.ordering ? t('ad_ft_biz_d') : t('ad_ft_biz_off')}</span></span></label>
+        <label class="check"><input type="checkbox" id="dDelivery" ${b.features?.delivery ? 'checked' : ''}><span><b>🛵 ${t('ad_ft_delivery')}</b><br><span class="small muted">${t('ad_ft_delivery_d')}</span></span></label>
         </div></section>
         <section class="panel"><div class="panel-h"><h2>${t('ad_usage')}</h2></div><div class="panel-b"><div class="kpis mini">
           <div class="kpi"><div class="l">${t('k_customers')}</div><div class="v">${fmtNum(b.statCustomers || 0)}</div></div>
@@ -304,6 +305,7 @@ async function render() {
   if (biz && details) {
     const b = { ...details, acc: accessState(details, now) };
     $('#dPay').onclick = () => payDialog(b, settings);
+    $('#dDelivery').onchange = async (e) => { try { await S.adminSetFeature(b.id, 'delivery', e.target.checked); toast(t('saved')); C.details.delete(b.id); } catch (err) { e.target.checked = !e.target.checked; showError(err); } };
     $('#dOrdering').onchange = async (e) => { try { await S.adminSetFeature(b.id, 'ordering', e.target.checked); toast(t('saved')); C.details.delete(b.id); } catch (err) { e.target.checked = !e.target.checked; showError(err); } };
     $('#dMore').onclick = () => moreDialog(b);
     $('#dPhone').onsubmit = async (e) => { e.preventDefault(); try { await S.adminSetOwnerPhone(b.id, e.target.phone.value); toast(t('saved')); reload(); } catch (err) { showError(err); } };

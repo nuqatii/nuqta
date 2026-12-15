@@ -2,7 +2,7 @@
 import { getService } from '../data/index.js';
 import { CONFIG, walletFnUrl, appleFnUrl } from '../config.js';
 import { t, setLang, lang, fmtNum, fmtDate, fmtTime, ago, unitWord, tierName, rewardName, programName, appName, fmtMoney } from '../core/i18n.js';
-import { tierFor, nextTier, CHANNELS, canOperate, stampGoal, stampState, readyCount, isStampy, priceOrder, ORDER_OPEN } from '../core/loyalty.js';
+import { tierFor, nextTier, CHANNELS, canOperate, stampGoal, stampState, readyCount, isStampy, priceOrder, ORDER_OPEN, DAY, deliveryAreas, leadOf, asapOk, orderSlots, isDelivery } from '../core/loyalty.js';
 import { esc, icon, $, showError, toast, modal, qrSvg, errText, legalLink, legalLinks } from '../ui/ui.js';
 import { renderCard } from '../ui/card.js';
 import { EV_ICON, eventTitle, signed, evName } from './biz-common.js';
@@ -235,15 +235,17 @@ async function cardApp(token) {
   const money = (n) => fmtMoney(n, b.currency);
   const STEPS = ['new', 'accepted', 'ready'];
   function orderCard(o) {
-    const step = STEPS.indexOf(o.status);
+    const step = STEPS.indexOf(o.status); const dlv = isDelivery(o);
     const done = o.status === 'collected', off = o.status === 'declined' || o.status === 'cancelled';
+    const stLabel = (x) => t(dlv && x === 'ready' ? 'o_st_out' : dlv && x === 'collected' ? 'o_st_delivered' : 'o_st_' + x);
     return `<section class="panel order-card ${o.status}"><div class="panel-b stack" style="gap:10px">
-      <div class="spread"><b>${t('o_order')} <span class="ltr">#${esc(o.code)}</span></b><span class="chip ${o.status === 'ready' ? 'ok' : off ? 'bad' : done ? '' : 'brand'}">${t('o_st_' + o.status)}</span></div>
-      ${!off && !done ? `<ol class="o-steps">${STEPS.map((s, i) => `<li class="${i <= step ? 'on' : ''}"><i></i><span>${t('o_step_' + s)}</span></li>`).join('')}</ol>` : ''}
-      ${o.status === 'ready' ? `<div class="note" style="background:var(--ok-tint);color:var(--ok)">${icon('check')}<span>${t('o_ready_msg', { biz: esc(b.name) })}</span></div>` : ''}
+      <div class="spread"><b>${t('o_order')} <span class="ltr">#${esc(o.code)}</span></b><span class="chip ${o.status === 'ready' ? 'ok' : off ? 'bad' : done ? '' : 'brand'}">${stLabel(o.status)}</span></div>
+      <div class="small">${dlv ? `🛵 ${t('o_type_delivery')}${o.address?.area ? ' · ' + esc(o.address.area) : ''}` : `🛍️ ${t('o_type_pickup')}`} · ${o.when ? t('o_ready_at', { t: esc(whenLabel(o.when)) }) : t('o_asap')}</div>
+      ${!off && !done ? `<ol class="o-steps">${STEPS.map((s, i) => `<li class="${i <= step ? 'on' : ''}"><i></i><span>${t(dlv && s === 'ready' ? 'o_step_out' : 'o_step_' + s)}</span></li>`).join('')}</ol>` : ''}
+      ${o.status === 'ready' ? `<div class="note" style="background:var(--ok-tint);color:var(--ok)">${icon('check')}<span>${t(dlv ? 'o_out_msg' : 'o_ready_msg', { biz: esc(b.name) })}</span></div>` : ''}
       ${o.status === 'declined' ? `<div class="note">${icon('info')}<span>${t('o_declined_msg')}${o.reason ? ': ' + esc(o.reason) : ''}</span></div>` : ''}
       <div class="small muted">${o.items.map((l) => `${fmtNum(l.qty)}× ${esc(itemName(l))}`).join(' · ')}</div>
-      <div class="spread"><span class="small muted">${ago(o.createdAt)}${o.pickup ? ' · ' + esc(o.pickup) : ''}</span><b>${money(o.total)}</b></div>
+      <div class="spread"><span class="small muted">${ago(o.createdAt)}${o.deliveryFee ? ` · ${t('o_d_fee')} ${money(o.deliveryFee)}` : ''}</span><b>${money(o.total)}</b></div>
       ${ORDER_OPEN.includes(o.status) && pushSupported() && !pushOn(token) ? `<button class="btn sm" data-push style="justify-self:start">🔔 ${t('o_push_btn')}</button>` : ''}
       ${ORDER_OPEN.includes(o.status) && pushOn(token) ? `<span class="tiny muted">🔔 ${t('o_push_on')}</span>` : ''}
       ${o.status === 'new' ? `<button class="btn sm ghost" data-ocancel="${esc(o.id)}" style="justify-self:start">${t('o_cancel')}</button>` : ''}
@@ -260,7 +262,7 @@ async function cardApp(token) {
     const row = (m) => { const q = cart.get(m.id) || 0; const off = m.available === false;
       return `<div class="menu-row ${off ? 'off' : ''}">${m.image ? `<button type="button" class="menu-pic" data-pic="${esc(m.id)}" aria-label="${esc(itemName(m))}"><img src="${esc(m.image)}" alt="" loading="lazy"></button>` : ''}<div class="grow" style="flex:1;min-width:0"><b>${esc(itemName(m))}</b>${m.description ? `<div class="small muted">${esc(m.description)}</div>` : ''}<div class="small"><b>${money(m.price)}</b>${off ? ` · <span class="muted">${t('o_sold_out')}</span>` : ''}</div></div>
         ${off || paused ? '' : q ? `<div class="qty"><button data-dec="${esc(m.id)}" aria-label="−">−</button><b>${fmtNum(q)}</b><button data-inc="${esc(m.id)}" aria-label="+">+</button></div>` : `<button class="btn sm" data-inc="${esc(m.id)}">${icon('plus')}${t('o_add')}</button>`}</div>`; };
-    const pastRow = (o) => `<li><span class="grow"><span class="t">${t('o_order')} <span class="ltr">#${esc(o.code)}</span> · ${money(o.total)}</span><span class="s">${o.items.map((l) => `${fmtNum(l.qty)}× ${esc(itemName(l))}`).join(' · ')} · ${ago(o.updatedAt || o.createdAt)}</span></span><span class="chip ${o.status === 'collected' ? 'ok' : 'bad'}">${t('o_st_' + o.status)}</span></li>`;
+    const pastRow = (o) => `<li><span class="grow"><span class="t">${t('o_order')} <span class="ltr">#${esc(o.code)}</span> · ${money(o.total)}</span><span class="s">${o.items.map((l) => `${fmtNum(l.qty)}× ${esc(itemName(l))}`).join(' · ')} · ${ago(o.updatedAt || o.createdAt)}</span></span><span class="chip ${o.status === 'collected' ? 'ok' : 'bad'}">${t(isDelivery(o) && o.status === 'collected' ? 'o_st_delivered' : 'o_st_' + o.status)}</span></li>`;
     return `${open.length ? `<h2>${t('o_active')}</h2>${open.map(orderCard).join('')}` : ''}
       <h2>${t('o_menu')}</h2>
       ${paused ? `<div class="note">${icon('clock')}<span>${t('o_paused')}</span></div>` : `<p class="small muted" style="margin-top:-6px">${t('o_how')}</p>`}
@@ -275,21 +277,82 @@ async function cardApp(token) {
     const close = () => { v.remove(); document.removeEventListener('keydown', key); }; const key = (e) => { if (e.key === 'Escape') close(); };
     v.onclick = close; document.addEventListener('keydown', key); document.body.appendChild(v);
   }
+  // Ready-time labels.
+  const loc = () => (lang === 'ar' ? 'ar-SY-u-nu-latn' : 'en-GB');
+  const clock = (ts) => new Intl.DateTimeFormat(loc(), { hour: 'numeric', minute: '2-digit' }).format(new Date(ts));
+  const dayLabel = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); const today = new Date(); today.setHours(0, 0, 0, 0);
+    const diff = Math.round((d - today) / DAY); return diff === 0 ? t('o_today') : diff === 1 ? t('o_tomorrow') : new Intl.DateTimeFormat(loc(), { weekday: 'long', day: 'numeric', month: 'short' }).format(d); };
+  const whenLabel = (ts) => `${dayLabel(ts)} ${clock(ts)}`;
+  const leadText = (n) => (n < 60 ? t('m_lead_n', { n: fmtNum(n) }) : n === 60 ? t('m_lead_1h') : t('m_lead_h', { n: fmtNum(n / 60) }));
+  const ADDR_KEY = `nq_addr_${b.id}`;
+  const savedAddr = () => { try { return JSON.parse(localStorage.getItem(ADDR_KEY) || 'null') || {}; } catch { return {}; } };
+
   function basketDialog() {
     const priced = priceOrder([...cart].map(([id, qty]) => ({ id, qty })), menu);
-    const times = ['asap', '15', '30', '60'];
-    modal({ title: t('o_basket'), body: `<ul class="list">${priced.lines.map((l) => `<li><span class="grow"><span class="t">${fmtNum(l.qty)}× ${esc(itemName(l))}</span></span><span class="num">${money(l.price * l.qty)}</span></li>`).join('')}
-        <li><span class="grow"><b>${t('o_total')}</b></span><b>${money(priced.total)}</b></li></ul>
+    const areas = deliveryAreas(b); const canDeliver = !!data.delivery; const deliveryPausedNow = !!b.features?.delivery && !canDeliver;
+    const lead = leadOf(b); const asap = asapOk(b); const slots = orderSlots(b);
+    const minD = Number(b.orderSettings?.deliveryMin) || 0;
+    const sa = savedAddr();
+    const st = { type: 'pickup', mode: asap ? 'asap' : 'later', areaId: sa.areaId && areas.some((a) => a.id === sa.areaId) ? sa.areaId : '', lat: sa.lat, lng: sa.lng };
+    const fee = () => (st.type === 'delivery' ? Number(areas.find((a) => a.id === st.areaId)?.fee) || 0 : 0);
+    const seg = (name, opts, cur) => `<div class="seg" role="group" data-seg="${name}">${opts.map(([v, label]) => `<button type="button" data-v="${v}" aria-pressed="${cur === v}">${label}</button>`).join('')}</div>`;
+    const summary = () => `<ul class="list">${priced.lines.map((l) => `<li><span class="grow"><span class="t">${fmtNum(l.qty)}× ${esc(itemName(l))}</span></span><span class="num">${money(l.price * l.qty)}</span></li>`).join('')}
+        ${st.type === 'delivery' ? `<li><span class="grow">${t('o_subtotal')}</span><span class="num">${money(priced.total)}</span></li><li><span class="grow">${t('o_d_fee')}${st.areaId ? '' : ` <span class="muted small">(${t('o_d_pick_area')})</span>`}</span><span class="num">${money(fee())}</span></li>` : ''}
+        <li><span class="grow"><b>${t('o_total')}</b></span><b>${money(priced.total + fee())}</b></li></ul>
+        ${st.type === 'delivery' && minD && priced.total < minD ? `<div class="note" style="margin-top:8px">${icon('info')}<span>${t('o_d_min', { v: money(minD) })}</span></div>` : ''}`;
+    const daySel = () => `<select class="input" name="day">${slots.map((g, i) => `<option value="${i}">${esc(dayLabel(g.day))}</option>`).join('')}</select>`;
+    // Later days start at the first time from 9 AM on, not at midnight.
+    const timeSel = (i) => { const ts0 = slots[i]?.times || []; const pick = i === 0 ? ts0[0] : ts0.find((x) => new Date(x).getHours() >= 9) ?? ts0[0];
+      return `<select class="input" name="time">${ts0.map((ts) => `<option value="${ts}" ${ts === pick ? 'selected' : ''}>${esc(clock(ts))}</option>`).join('')}</select>`; };
+    modal({ title: t('o_basket'), body: `<div id="osum">${summary()}</div>
       <form class="form" id="of" style="margin-top:12px">
-        <label class="field"><span>${t('o_pickup')}</span><select class="input" name="pickup">${times.map((x) => `<option value="${x}">${t('o_pick_' + x)}</option>`).join('')}</select></label>
+        ${canDeliver ? seg('type', [['pickup', `🛍️ ${t('o_type_pickup')}`], ['delivery', `🛵 ${t('o_type_delivery')}`]], st.type) : ''}
+        ${deliveryPausedNow ? `<p class="tiny muted">${t('o_d_paused')}</p>` : ''}
+        <div class="field"><span>${t('o_when')}</span>
+          ${asap ? seg('mode', [['asap', lead ? t('o_asap_about', { t: leadText(lead) }) : t('o_asap')], ['later', t('o_schedule')]], st.mode) : `<p class="small muted" style="margin:0 0 6px">${slots.length ? t('o_closed_now') : t('o_no_slots')}</p>`}
+          <div class="row" id="olater" style="gap:8px;margin-top:8px;${st.mode === 'later' ? '' : 'display:none'}">${slots.length ? `<label class="grow"><span class="sr">${t('o_day')}</span>${daySel()}</label><label class="grow"><span class="sr">${t('o_time')}</span><span id="otimes">${timeSel(0)}</span></label>` : ''}</div>
+        </div>
+        <div id="odel" class="stack" style="gap:10px;display:none">
+          <label class="field"><span>${t('o_d_area')}</span><select class="input" name="area" required><option value="">${t('o_d_pick_area')}</option>${areas.map((a) => `<option value="${esc(a.id)}" ${a.id === st.areaId ? 'selected' : ''}>${esc(a.name)} · ${money(a.fee)}</option>`).join('')}</select></label>
+          <label class="field"><span>${t('o_d_details')}</span><input class="input" name="details" maxlength="200" placeholder="${t('o_d_details_ph')}" value="${esc(sa.details || '')}" autocomplete="street-address"></label>
+          <label class="field"><span>${t('o_d_landmark')} <span class="muted">(${t('optional')})</span></span><input class="input" name="landmark" maxlength="120" placeholder="${t('o_d_landmark_ph')}" value="${esc(sa.landmark || '')}"></label>
+          <label class="field"><span>${t('o_d_phone')}</span><input class="input" name="phone" type="tel" inputmode="tel" dir="ltr" maxlength="30" placeholder="09XX XXX XXX" value="${esc(sa.phone || '')}" autocomplete="tel"></label>
+          <div class="row" style="gap:8px;align-items:center"><button type="button" class="btn sm" id="oloc">📍 ${t('o_d_loc')}</button><span class="small muted" id="olocs">${st.lat != null ? '✓ ' + t('o_d_loc_ok') : ''}</span></div>
+          <label class="check"><input type="checkbox" name="remember" ${sa.areaId || !sa.details ? 'checked' : ''}><span>${t('o_d_remember')}</span></label>
+        </div>
         <label class="field"><span>${t('o_note')} <span class="muted">(${t('optional')})</span></span><input class="input" name="note" maxlength="200" placeholder="${t('o_note_ph')}"></label>
         ${pushSupported() && !pushOn(token) ? `<label class="check"><input type="checkbox" name="push" checked><span>🔔 ${t('o_push_opt')}</span></label>` : ''}
         ${!pushSupported() && isIOS && !standalone ? `<p class="tiny muted">${t('o_push_ios')}</p>` : ''}
-        <div class="note">${icon('info')}<span>${t('o_pay_pickup')}</span></div></form>`,
+        <div class="note" id="opay">${icon('info')}<span>${t('o_pay_pickup')}</span></div></form>`,
+    onMount: (m) => {
+      const f = $('#of', m);
+      const refresh = () => {
+        $('#osum', m).innerHTML = summary();
+        $('#odel', m).style.display = st.type === 'delivery' ? '' : 'none';
+        $('#olater', m).style.display = st.mode === 'later' ? '' : 'none';
+        $('#opay span', m).textContent = t(st.type === 'delivery' ? 'o_pay_delivery' : 'o_pay_pickup');
+        m.querySelectorAll('[data-seg]').forEach((g) => g.querySelectorAll('[data-v]').forEach((x) => x.setAttribute('aria-pressed', String(st[g.dataset.seg] === x.dataset.v))));
+      };
+      m.querySelectorAll('[data-seg] [data-v]').forEach((x) => (x.onclick = () => { st[x.closest('[data-seg]').dataset.seg] = x.dataset.v; refresh(); }));
+      if (f.day) f.day.onchange = () => { $('#otimes', m).innerHTML = timeSel(Number(f.day.value)); };
+      f.area.onchange = () => { st.areaId = f.area.value; refresh(); };
+      $('#oloc', m).onclick = () => {
+        const out = $('#olocs', m); out.textContent = '…';
+        if (!navigator.geolocation) { out.textContent = t('o_d_loc_fail'); return; }
+        navigator.geolocation.getCurrentPosition((p) => { st.lat = p.coords.latitude; st.lng = p.coords.longitude; out.textContent = '✓ ' + t('o_d_loc_ok'); },
+          () => { out.textContent = t('o_d_loc_fail'); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+      };
+      refresh();
+    },
     actions: [{ label: t('cancel'), value: null }, { label: t('o_send'), kind: 'primary', onClick: async (m) => {
       const f = $('#of', m);
+      const when = st.mode === 'later' || !asap ? Number(f.time?.value) || null : null;
+      if ((st.mode === 'later' || !asap) && !when) throw Object.assign(new Error('bad-time'), { code: 'bad-time' });
+      const address = st.type === 'delivery' ? { areaId: st.areaId, details: f.details.value.trim(), landmark: f.landmark.value.trim(), phone: f.phone.value.trim(), lat: st.lat, lng: st.lng } : null;
       const pushing = f.push?.checked ? askPush(token) : null;   // ask now, while it's still the tap
-      const r = await S.placeOrder(token, { items: priced.lines.map((l) => ({ id: l.id, qty: l.qty })), note: f.note.value, pickup: t('o_pick_' + f.pickup.value) });
+      const r = await S.placeOrder(token, { items: priced.lines.map((l) => ({ id: l.id, qty: l.qty })), note: f.note.value, type: st.type, when, address,
+        pickup: (when ? whenLabel(when) : t('o_asap')).slice(0, 40) });
+      if (address) { try { if (f.remember.checked) localStorage.setItem(ADDR_KEY, JSON.stringify(address)); else localStorage.removeItem(ADDR_KEY); } catch { /* private mode */ } }
       cart.clear(); toast(t('o_sent', { code: r.code })); scrollTo(0, 0);
       if (pushing) pushing.then((ok) => { if (ok) toast(t('o_push_on')); });
       return true;
