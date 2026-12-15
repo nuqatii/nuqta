@@ -9,9 +9,13 @@ export default async function orders(ctx, el, { page }) {
 
 const itemName = (m) => (lang === 'ar' && m.nameAr) || m.name || m.nameAr || '';
 
+let menuCache = null;
 // ── Live board: New → Preparing → Ready → Collected ─────────
 async function board(ctx, el) {
   const b = ctx.biz; const list = await ctx.orders();
+  // Item photos for the board (the menu is fetched again at most once a minute).
+  if (!menuCache || menuCache.bid !== ctx.bid || Date.now() - menuCache.at > 60000) { try { menuCache = { bid: ctx.bid, at: Date.now(), img: new Map((await ctx.S.listMenu(ctx.bid)).filter((m) => m.image).map((m) => [m.id, m.image])) }; } catch { menuCache = { bid: ctx.bid, at: Date.now(), img: new Map() }; } }
+  const pic = (l) => { const src = menuCache.img.get(l.id); return src ? `<img src="${esc(src)}" alt="" loading="lazy">` : ''; };
   const money = (n) => fmtMoney(n, b.currency);
   const col = (status) => list.filter((o) => o.status === status).sort((a, c) => a.createdAt - c.createdAt);
   const done = list.filter((o) => ['collected', 'declined', 'cancelled'].includes(o.status)).sort((a, c) => c.updatedAt - a.updatedAt).slice(0, 20);
@@ -19,7 +23,7 @@ async function board(ctx, el) {
   const card = (o) => `<article class="o-card ${o.status}">
     <div class="spread"><b class="ltr" style="font-size:1.15rem">#${esc(o.code)}</b><span class="small muted">${ago(o.createdAt)}</span></div>
     <div><b>${esc(o.firstName)}</b> <span class="small muted ltr">${esc(o.memberNumber || '')}</span></div>
-    <ul class="o-items">${o.items.map((l) => `<li><b>${fmtNum(l.qty)}×</b> ${esc(itemName(l))}${l.note ? `<small>${esc(l.note)}</small>` : ''}</li>`).join('')}</ul>
+    <ul class="o-items">${o.items.map((l) => `<li>${pic(l)}<span><b>${fmtNum(l.qty)}×</b> ${esc(itemName(l))}${l.note ? `<small>${esc(l.note)}</small>` : ''}</span></li>`).join('')}</ul>
     ${o.note ? `<div class="note small">${icon('info')}<span>${esc(o.note)}</span></div>` : ''}
     <div class="spread"><span class="small">${o.pickup ? `${icon('clock')} ${esc(o.pickup)}` : ''}</span><b>${money(o.total)}</b></div>
     <div class="row" style="gap:6px">${next[o.status] ? `<button class="btn primary sm grow" data-go="${esc(o.id)}" data-to="${next[o.status][0]}">${t(next[o.status][1])}</button>` : ''}
@@ -94,12 +98,12 @@ function itemDialog(ctx, m = {}, cats) {
     <div class="grid2"><label class="field"><span>${t('m_price')} (${esc(ctx.biz.currency)})</span><input class="input num" name="price" inputmode="decimal" value="${m.price ?? ''}" required></label>
     <label class="field"><span>${t('m_category')}</span><input class="input" name="category" maxlength="40" list="mcats" value="${esc(m.category || '')}" placeholder="${t('m_category_ph')}"><datalist id="mcats">${cats.map((c) => `<option>${esc(c)}</option>`).join('')}</datalist></label></div>
     <label class="field"><span>${t('m_desc')} <span class="muted">(${t('optional')})</span></span><input class="input" name="description" maxlength="200" value="${esc(m.description || '')}"></label>
-    <div class="field"><span>${t('m_photo')} <span class="muted">(${t('optional')})</span></span><div class="row"><span class="av sq" id="mimg" style="width:56px;height:56px;${image ? `background:url('${esc(image)}') center/cover` : ''}"></span>
+    <div class="field"><span>${t('m_photo')} <span class="muted">(${t('optional')})</span></span><div class="row"><span class="av sq" id="mimg" style="width:88px;height:88px;border-radius:14px;${image ? `background:url('${esc(image)}') center/cover` : ''}"></span>
       <label class="btn sm">${icon('upload')}${t('ob_upload')}<input type="file" accept="image/*" id="mfile" hidden></label>${image ? `<button type="button" class="btn sm ghost" id="mrm">${t('ds_remove')}</button>` : ''}</div></div>
     <label class="check"><input type="checkbox" name="available" ${m.available !== false ? 'checked' : ''}><span>${t('m_available')}</span></label></form>`;
   return modal({ title: m.id ? t('edit') : t('m_add'), wide: true, body,
     onMount: (el) => {
-      $('#mfile', el).onchange = async (e) => { try { image = await readImage(e.target.files[0], 320); $('#mimg', el).style.background = `url('${image}') center/cover`; } catch (err) { showError(err); } };
+      $('#mfile', el).onchange = async (e) => { try { image = await readImage(e.target.files[0], 480, { jpeg: true, quality: 0.78 }); $('#mimg', el).style.background = `url('${image}') center/cover`; } catch (err) { showError(err); } };
       $('#mrm', el)?.addEventListener('click', () => { image = null; $('#mimg', el).style.background = ''; });
     },
     actions: [

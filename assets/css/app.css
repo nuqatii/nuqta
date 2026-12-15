@@ -672,7 +672,15 @@ a.wtile:active { transform: scale(.985); }
 .nav-badge { margin-inline-start: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #E5484D; color: #fff; font-size: .72rem; display: inline-grid; place-items: center; }
 .menu-cat { margin: 18px 0 6px; font-size: 1rem; color: var(--ink-2); }
 .menu-row { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); margin-bottom: 8px; }
-.menu-row img { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; flex: none; }
+.menu-row .menu-pic { flex: none; width: 92px; height: 92px; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: var(--line); cursor: zoom-in; }
+.menu-row .menu-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (min-width: 520px) { .menu-row .menu-pic { width: 112px; height: 112px; } }
+.photo-view { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,.92); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; gap: 14px; cursor: zoom-out; animation: pvIn .15s ease-out; }
+.photo-view img { max-width: min(100%, 560px); max-height: 70vh; border-radius: 16px; object-fit: contain; }
+.photo-view .pv-cap { color: #fff; text-align: center; display: grid; gap: 4px; max-width: 520px; }
+.photo-view .pv-cap small { color: rgba(255,255,255,.75); }
+.photo-view .pv-x { position: absolute; top: 14px; inset-inline-end: 14px; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255,255,255,.15); color: #fff; font-size: 18px; cursor: pointer; }
+@keyframes pvIn { from { opacity: 0; } to { opacity: 1; } }
 .menu-row.off { opacity: .55; }
 .qty { display: inline-flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 999px; padding: 2px; }
 .qty button { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--sunken); font-size: 1.1rem; cursor: pointer; color: var(--ink); }
@@ -697,5 +705,7 @@ a.wtile:active { transform: scale(.985); }
 .o-card.ready { border-color: var(--ok); }
 .o-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .o-items small { display: block; color: var(--muted); }
+.o-items li { display: flex; gap: 8px; align-items: flex-start; }
+.o-items li img { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; flex: none; }
 .o-card .row .grow { flex: 1; }
 @media (max-width: 860px) { .o-board { grid-template-columns: 1fr; } }

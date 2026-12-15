@@ -145,7 +145,7 @@ export function toCSV(rows) {
   return '﻿' + [cols.join(','), ...rows.map((r) => cols.map((c) => q(r[c])).join(','))].join('\n');
 }
 // Downscale an uploaded image to a small square-ish data URL (keeps Firestore docs small, no Storage needed).
-export function readImage(file, max = 256) {
+export function readImage(file, max = 256, { jpeg = false, quality = 0.86 } = {}) {
   return new Promise((res, rej) => {
     if (!file || !file.type.startsWith('image/')) return rej(new Error('Not an image'));
     const img = new Image(); const r = new FileReader();
@@ -153,8 +153,10 @@ export function readImage(file, max = 256) {
     img.onload = () => {
       const s = Math.min(1, max / Math.max(img.width, img.height));
       const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      res(c.toDataURL(file.type === 'image/png' || file.type === 'image/svg+xml' ? 'image/png' : 'image/jpeg', 0.86));
+      const g = c.getContext('2d');
+      if (jpeg) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }   // transparent PNGs get a white background
+      g.drawImage(img, 0, 0, c.width, c.height);
+      res(!jpeg && (file.type === 'image/png' || file.type === 'image/svg+xml') ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', jpeg ? quality : 0.86));
     };
     img.onerror = rej; r.readAsDataURL(file);
   });

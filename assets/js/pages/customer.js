@@ -258,7 +258,7 @@ async function cardApp(token) {
     const cats = [...new Set(menu.map((m) => m.category || ''))];
     const priced = priceOrder([...cart].map(([id, qty]) => ({ id, qty })), menu);
     const row = (m) => { const q = cart.get(m.id) || 0; const off = m.available === false;
-      return `<div class="menu-row ${off ? 'off' : ''}">${m.image ? `<img src="${esc(m.image)}" alt="">` : ''}<div class="grow" style="flex:1;min-width:0"><b>${esc(itemName(m))}</b>${m.description ? `<div class="small muted">${esc(m.description)}</div>` : ''}<div class="small"><b>${money(m.price)}</b>${off ? ` · <span class="muted">${t('o_sold_out')}</span>` : ''}</div></div>
+      return `<div class="menu-row ${off ? 'off' : ''}">${m.image ? `<button type="button" class="menu-pic" data-pic="${esc(m.id)}" aria-label="${esc(itemName(m))}"><img src="${esc(m.image)}" alt="" loading="lazy"></button>` : ''}<div class="grow" style="flex:1;min-width:0"><b>${esc(itemName(m))}</b>${m.description ? `<div class="small muted">${esc(m.description)}</div>` : ''}<div class="small"><b>${money(m.price)}</b>${off ? ` · <span class="muted">${t('o_sold_out')}</span>` : ''}</div></div>
         ${off || paused ? '' : q ? `<div class="qty"><button data-dec="${esc(m.id)}" aria-label="−">−</button><b>${fmtNum(q)}</b><button data-inc="${esc(m.id)}" aria-label="+">+</button></div>` : `<button class="btn sm" data-inc="${esc(m.id)}">${icon('plus')}${t('o_add')}</button>`}</div>`; };
     const pastRow = (o) => `<li><span class="grow"><span class="t">${t('o_order')} <span class="ltr">#${esc(o.code)}</span> · ${money(o.total)}</span><span class="s">${o.items.map((l) => `${fmtNum(l.qty)}× ${esc(itemName(l))}`).join(' · ')} · ${ago(o.updatedAt || o.createdAt)}</span></span><span class="chip ${o.status === 'collected' ? 'ok' : 'bad'}">${t('o_st_' + o.status)}</span></li>`;
     return `${open.length ? `<h2>${t('o_active')}</h2>${open.map(orderCard).join('')}` : ''}
@@ -267,6 +267,13 @@ async function cardApp(token) {
       ${menu.length ? cats.map((c) => `${c ? `<h3 class="menu-cat">${esc(c)}</h3>` : ''}${menu.filter((m) => (m.category || '') === c).map(row).join('')}`).join('') : `<p class="muted">${t('o_no_menu')}</p>`}
       ${past.length ? `<details class="panel past-orders" id="pastOrders" ${pastOpen ? 'open' : ''}><summary class="panel-b"><b>${t('o_past')}</b> <span class="muted small">(${fmtNum(past.length)})</span></summary><ul class="list">${past.map(pastRow).join('')}</ul></details>` : ''}
       ${priced.count && !paused ? `<div class="basket-bar"><button class="btn primary lg block" id="basket">${icon('bag')}${t('o_view_basket', { n: fmtNum(priced.count) })} · ${money(priced.total)}</button></div>` : ''}`;
+  }
+  // Full-screen photo; tap anywhere (or Esc) to close.
+  function photoView(m) {
+    const v = document.createElement('div'); v.className = 'photo-view'; v.setAttribute('role', 'dialog');
+    v.innerHTML = `<img src="${esc(m.image)}" alt=""><div class="pv-cap"><b>${esc(itemName(m))}</b><span>${money(m.price)}</span>${m.description ? `<small>${esc(m.description)}</small>` : ''}</div><button class="pv-x" aria-label="${t('close')}">✕</button>`;
+    const close = () => { v.remove(); document.removeEventListener('keydown', key); }; const key = (e) => { if (e.key === 'Escape') close(); };
+    v.onclick = close; document.addEventListener('keydown', key); document.body.appendChild(v);
   }
   function basketDialog() {
     const priced = priceOrder([...cart].map(([id, qty]) => ({ id, qty })), menu);
@@ -306,6 +313,7 @@ async function cardApp(token) {
     const inner = tab === 'rewards' ? rewardsTab() : tab === 'activity' ? await activityTab() : tab === 'profile' ? profileTab() : tab === 'order' && data.ordering ? await orderTab() : cardTab();
     shell(inner);
     const po = root.querySelector('#pastOrders'); if (po) po.ontoggle = () => { pastOpen = po.open; };
+    root.querySelectorAll('[data-pic]').forEach((x) => x.onclick = () => { const m = menu?.find((i) => i.id === x.dataset.pic); if (m) photoView(m); });
     root.querySelectorAll('[data-inc]').forEach((x) => (x.onclick = () => { cart.set(x.dataset.inc, Math.min(20, (cart.get(x.dataset.inc) || 0) + 1)); render(); }));
     root.querySelectorAll('[data-dec]').forEach((x) => (x.onclick = () => { const q = (cart.get(x.dataset.dec) || 0) - 1; if (q > 0) cart.set(x.dataset.dec, q); else cart.delete(x.dataset.dec); render(); }));
     $('#basket')?.addEventListener('click', basketDialog);
