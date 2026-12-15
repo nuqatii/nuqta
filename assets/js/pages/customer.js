@@ -289,7 +289,7 @@ async function cardApp(token) {
 
   function basketDialog() {
     const priced = priceOrder([...cart].map(([id, qty]) => ({ id, qty })), menu);
-    const areas = deliveryAreas(b); const canDeliver = !!data.delivery; const deliveryPausedNow = !!b.features?.delivery && !canDeliver;
+    const areas = deliveryAreas(b); const canDeliver = !!data.delivery; const deliveryPausedNow = !!b.features?.delivery && !!b.orderSettings?.deliveryPaused && !canDeliver;   // only a real pause; no areas yet = delivery simply isn't offered
     const lead = leadOf(b); const asap = asapOk(b); const slots = orderSlots(b);
     const minD = Number(b.orderSettings?.deliveryMin) || 0;
     const sa = savedAddr();
