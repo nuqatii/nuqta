@@ -127,18 +127,37 @@ service cloud.firestore {
             && d.cardToken is string && d.cardToken.size() >= 20
             && existsAfter(/databases/$(db)/documents/businesses/$(bid)/phones/$(d.phone))
             && !exists(/databases/$(db)/documents/businesses/$(bid)/phones/$(d.phone))
+            && !d.keys().hasAny(['refCode', 'refCount', 'refMonth', 'refMonthCount', 'refBanked', 'referrerId', 'refAt'])
+            && freshReferral(d)
             && bizActive(bid);
+        }
+        // Bring a friend: a new member may say who invited them (a real invite code), and nothing is earned yet.
+        function freshReferral(d) {
+          return (('referredBy' in d) && d.referredBy is string && d.refStatus == 'pending'
+                  && exists(/databases/$(db)/documents/businesses/$(bid)/refCodes/$(d.referredBy)))
+            || (!('referredBy' in d) && !('refStatus' in d));
         }
         allow read: if isMember(bid);
         allow create: if fresh() && (isMember(bid) ? request.resource.data.source == 'staff' : request.resource.data.source == 'qr');
         allow update: if
              (cashier(bid) && bizActive(bid) && onlyChanged(['points', 'lifetimePoints', 'visits', 'spend', 'lastVisitAt', 'tierId', 'redeemedCount',
-                'firstName', 'lastName', 'email', 'birthday', 'gender', 'notes', 'marketingConsent', 'preferredChannel'])
+                'firstName', 'lastName', 'email', 'birthday', 'gender', 'notes', 'marketingConsent', 'preferredChannel',
+                'refStatus', 'referrerId', 'refCount', 'refMonth', 'refMonthCount', 'refBanked'])
               && request.resource.data.points >= 0)
           || (hasRole(bid, ['marketing']) && onlyChanged(['firstName', 'lastName', 'email', 'birthday', 'gender', 'notes', 'marketingConsent', 'preferredChannel']))
           // the customer editing their own details from their card (customer ids are only revealed via the secret card)
-          || onlyChanged(['lastName', 'email', 'birthday', 'marketingConsent', 'preferredChannel']);
+          || onlyChanged(['lastName', 'email', 'birthday', 'marketingConsent', 'preferredChannel'])
+          // the customer's own invite code, copied from their card the one time it is made (see cards below)
+          || (onlyChanged(['refCode']) && !('refCode' in resource.data) && request.resource.data.refCode is string
+              && getAfter(/databases/$(db)/documents/cards/$(resource.data.cardToken)).data.get('refCode', '') == request.resource.data.refCode);
         allow delete: if owner(bid);
+      }
+      // Bring a friend: invite codes. Holds no secret; public get lets the join page check a code.
+      match /refCodes/{code} {
+        allow get: if true;
+        allow list: if false;
+        allow create: if code.matches('^[A-HJ-NP-Z2-9]{8}$') && request.resource.data.keys().hasOnly(['at']) && bizActive(bid);
+        allow update, delete: if false;
       }
       // Phone uniqueness lock. Public get lets the join page say "already a member".
       match /phones/{phone} {
@@ -229,12 +248,17 @@ service cloud.firestore {
       allow get: if true;
       allow list: if false;
       allow create: if token.size() >= 20 && request.resource.data.points == welcomeBonus(request.resource.data.businessId)
+        && !('refCode' in request.resource.data)
         && bizActive(request.resource.data.businessId)
         && getAfter(/databases/$(db)/documents/businesses/$(request.resource.data.businessId)/customers/$(request.resource.data.customerId)).data.cardToken == token;
       allow update: if (cardBizStaff() && request.resource.data.businessId == resource.data.businessId && request.resource.data.customerId == resource.data.customerId)
         || (hasRole(resource.data.businessId, ['marketing']) && onlyChanged(['firstName', 'profile', 'updatedAt']))
         || onlyChanged(['profile'])
-        || (onlyChanged(['deletionRequestedAt']) && request.resource.data.deletionRequestedAt is number);   // customer asks to delete their data
+        || (onlyChanged(['deletionRequestedAt']) && request.resource.data.deletionRequestedAt is number)   // customer asks to delete their data
+        // bring a friend: the cardholder's invite code, set once, together with a brand-new code document
+        || (onlyChanged(['refCode']) && !('refCode' in resource.data) && request.resource.data.refCode is string
+            && !exists(/databases/$(db)/documents/businesses/$(resource.data.businessId)/refCodes/$(request.resource.data.refCode))
+            && existsAfter(/databases/$(db)/documents/businesses/$(resource.data.businessId)/refCodes/$(request.resource.data.refCode)));
       allow delete: if false;
 
       match /activity/{id} {

@@ -96,6 +96,13 @@ export function buildObject({ issuerId, token, card, business, rewards, siteUrl,
       obj.textModulesData.push({ id: 'tier', header: h.text, localizedHeader: h.localized, body: main === 'ar' ? (tier.nameAr || tier.name) : tier.name, localizedBody: loc(tier.name, tier.nameAr || tier.name, main) });
     }
   }
+  // Bring a friend: joined from an invite, the welcome gift comes with the first purchase.
+  const gift = Math.floor(Number(card.refWelcome) || 0);
+  if (gift > 0) {
+    const h = loc('Welcome gift waiting', 'هدية ترحيب بانتظارك', main);
+    const en = `${gift} on your first purchase`, ar = `${gift} مع أول عملية شراء`;
+    obj.textModulesData.push({ id: 'refgift', header: main === 'ar' ? 'هدية ترحيب بانتظارك' : 'Welcome gift waiting', localizedHeader: h, body: main === 'ar' ? ar : en, localizedBody: loc(en, ar, main) });
+  }
   if (card.deleted) { obj.linksModuleData = { uris: [] }; obj.textModulesData = []; }
   return obj;
 }

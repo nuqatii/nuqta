@@ -16,8 +16,8 @@ import { stampsSvg } from './stamps.js';
 const TOKEN_RE = /^[A-Za-z0-9]{16,64}$/;
 const SAFE = /^[A-Za-z0-9._-]{1,128}$/;
 const TXT = {
-  en: { points: 'Points', stamps: 'Stamps', visits: 'Visits', spend: 'Spent', ready: 'Rewards ready', tier: 'Tier', member: 'Member', number: 'Member no.', open: 'Open my card', chg: 'Updated: %@', readyChg: 'Rewards ready: %@', desc: 'loyalty card', order: 'Order ahead', orderStatus: 'Your order', none: 'No order in progress', news: 'Messages', noNews: 'No messages yet' },
-  ar: { points: 'النقاط', stamps: 'الأختام', visits: 'الزيارات', spend: 'الإنفاق', ready: 'مكافآت جاهزة', tier: 'المستوى', member: 'العضو', number: 'رقم العضوية', open: 'افتح بطاقتي', chg: 'تحديث: %@', readyChg: 'مكافآت جاهزة: %@', desc: 'بطاقة ولاء', order: 'اطلب مسبقاً', orderStatus: 'طلبك', none: 'لا يوجد طلب قيد التنفيذ', news: 'رسائل', noNews: 'لا توجد رسائل بعد' },
+  en: { points: 'Points', stamps: 'Stamps', visits: 'Visits', spend: 'Spent', ready: 'Rewards ready', tier: 'Tier', member: 'Member', number: 'Member no.', open: 'Open my card', chg: 'Updated: %@', readyChg: 'Rewards ready: %@', desc: 'loyalty card', order: 'Order ahead', orderStatus: 'Your order', none: 'No order in progress', news: 'Messages', noNews: 'No messages yet', gift: 'Welcome gift', giftVal: '%n on first purchase' },
+  ar: { points: 'النقاط', stamps: 'الأختام', visits: 'الزيارات', spend: 'الإنفاق', ready: 'مكافآت جاهزة', tier: 'المستوى', member: 'العضو', number: 'رقم العضوية', open: 'افتح بطاقتي', chg: 'تحديث: %@', readyChg: 'مكافآت جاهزة: %@', desc: 'بطاقة ولاء', order: 'اطلب مسبقاً', orderStatus: 'طلبك', none: 'لا يوجد طلب قيد التنفيذ', news: 'رسائل', noNews: 'لا توجد رسائل بعد', gift: 'هدية ترحيب', giftVal: '%n مع أول شراء' },
 };
 const hex = (c, f) => (/^#[0-9a-fA-F]{6}$/.test(c || '') ? c : f);
 const rgb = (h) => `rgb(${parseInt(h.slice(1, 3), 16)}, ${parseInt(h.slice(3, 5), 16)}, ${parseInt(h.slice(5, 7), 16)})`;
@@ -60,6 +60,9 @@ export function buildPassJson({ config, token, card, business, rewards, siteUrl,
     s.secondaryFields.push(name);
   }
   if (tier) s.auxiliaryFields.push({ key: 'tier', label: T.tier, value: main === 'ar' ? tier.nameAr || tier.name : tier.name });
+  // Bring a friend: joined from an invite; the welcome gift comes with the first purchase (the line goes away after it).
+  const gift = Math.floor(Number(card.refWelcome) || 0);
+  if (gift > 0 && !card.deleted) s.auxiliaryFields.push({ key: 'refgift', label: T.gift, value: T.giftVal.replace('%n', gift) });
   // Online ordering (pilot): an "Order ahead" link, and a "Your order" line whose change makes the iPhone show
   // a notification ("Order #K7P is ready ☕"). The line keeps its last message until the next one, because
   // every change of it shows as a notification on the iPhone.

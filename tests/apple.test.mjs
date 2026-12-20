@@ -146,3 +146,9 @@ test('ordering pilot on Apple Wallet: "Order ahead" link + a "Your order" line t
   const later = buildPassJson({ ...base, card: { ...card, orderMsg: { text: '#K7P جاهز ☕', at: now - 2 * 86400000 } }, ordering: true, now });
   assert.equal(later.storeCard.backFields.find((f) => f.key === 'orderStatus').value, '#K7P جاهز ☕');   // no surprise "no order" alert later
 });
+
+test('bring a friend: the Apple pass shows the waiting welcome gift', () => {
+  const p = buildPassJson({ config: CONFIG, token: TOKEN, card: { ...CARD, refWelcome: 2 }, business: BIZ, rewards: REWARDS, siteUrl: CONFIG.SITE_URL, webServiceURL: 'https://x/gwallet/apple' });
+  const f = p.storeCard.auxiliaryFields.find((x) => x.key === 'refgift');
+  assert.ok(f); assert.match(f.value, /2/);
+});

@@ -320,3 +320,70 @@ test('delivery and scheduled orders: admin switch, business pause, area fees, mi
   await S.signOut(); await S.signIn('admin@nuqta.demo', 'demo1234');
   await S.adminSetPlatformFeature('ordering', false);
 });
+
+test('bring a friend: invite link, nothing at sign-up, welcome + bonus on the first paid visit, monthly cap carries over', async () => {
+  await S.signOut();
+  await S.signUp('ref@cafe.test', 'secret1', 'Lina'); S.auth._confirmEmail(); await S.checkVerified();
+  const b = await S.createBusiness({ name: 'Lina Coffee', type: 'cafe', termsAccepted: true, programType: 'stamps', firstReward: { name: 'Free coffee', cost: 8 } });
+  const prog = (await S.getBusiness(b.id)).program;
+  // Off by default: no invite link.
+  const amjad = await S.joinProgram(b.slug, { firstName: 'Amjad', phone: '0944 100 000' });
+  await assert.rejects(S.myInviteCode(amjad.cardToken), /referral-off/);
+  await S.updateBusiness(b.id, { program: { ...prog, referral: { on: true, welcome: 1, bonus: 1, cap: 2, carry: true } } }, 'program');
+  const code = await S.myInviteCode(amjad.cardToken);
+  assert.match(code, L.REF_CODE_RE);
+  assert.equal(await S.myInviteCode(amjad.cardToken), code, 'same code every time');
+  const biz = await S.getBusiness(b.id);
+  assert.equal(await S.inviteValid(b.id, code, biz.program), true);
+  assert.equal(await S.inviteValid(b.id, 'ABCDEFGH', biz.program), false);
+  // Three friends join from the link: 0 stamps each, a welcome gift waiting.
+  const friends = [];
+  for (const [i, n] of ['Sara', 'Omar', 'Hala'].entries()) {
+    const j = await S.joinProgram(b.slug, { firstName: n, phone: `0944 20${i} 000`, ref: code.toLowerCase() });
+    assert.equal(j.referred, true);
+    const card = (await S.getCard(j.cardToken)).card;
+    assert.equal(card.points, 0); assert.equal(card.refWelcome, 1);
+    friends.push(j);
+  }
+  const fake = await S.joinProgram(b.slug, { firstName: 'Nobody', phone: '0944 300 000', ref: 'ZZZZZZZZ' });
+  assert.equal(fake.referred, false, 'unknown code is ignored');
+  let waiting = (await S.listCustomers(b.id)).filter(L.referralWaiting);
+  assert.equal(waiting.length, 3, 'joined, not visited yet');
+  // First paid visit: friend gets welcome + purchase stamp, the referrer a bonus.
+  const p1 = await S.recordPurchase(b.id, { customerId: friends[0].customerId, amount: 0, qty: 1 });
+  assert.equal(p1.earned, 2); assert.equal(p1.welcome, 1); assert.equal(p1.referral.units, 1);
+  assert.equal((await S.getCard(friends[0].cardToken)).card.refWelcome, 0);
+  assert.equal((await S.getCard(amjad.cardToken)).card.points, 1);
+  // A second visit gives only the normal stamp.
+  const p1b = await S.recordPurchase(b.id, { customerId: friends[0].customerId, amount: 0, qty: 1 });
+  assert.equal(p1b.earned, 1); assert.equal(p1b.referral, null);
+  await S.recordPurchase(b.id, { customerId: friends[1].customerId, amount: 0, qty: 1 });
+  // Third friend this month is over the cap of 2: the bonus waits for next month.
+  const p3 = await S.recordPurchase(b.id, { customerId: friends[2].customerId, amount: 0, qty: 1 });
+  assert.equal(p3.earned, 2, 'the friend still gets the welcome stamp');
+  assert.equal(p3.referral.units, 0); assert.equal(p3.referral.banked, 1);
+  let ref = await S.db.get(`businesses/${b.id}/customers/${amjad.customerId}`);
+  assert.equal(ref.points, 2); assert.equal(ref.refCount, 3); assert.equal(ref.refBanked, 1);
+  waiting = (await S.listCustomers(b.id)).filter(L.referralWaiting);
+  assert.equal(waiting.length, 0, 'everyone left the group after the first scan');
+  const f = await S.db.get(`businesses/${b.id}/customers/${friends[2].customerId}`);
+  assert.equal(f.referrerId, amjad.customerId); assert.equal(f.refStatus, 'done');
+  // Next month the referrer's own visit releases the waiting bonus.
+  await S.db.update(`businesses/${b.id}/customers/${amjad.customerId}`, { refMonth: '2000-01' });
+  const own = await S.recordPurchase(b.id, { customerId: amjad.customerId, amount: 0, qty: 1 });
+  assert.equal(own.released, 1); assert.equal(own.earned, 2);
+  ref = await S.db.get(`businesses/${b.id}/customers/${amjad.customerId}`);
+  assert.equal(ref.refBanked, 0); assert.equal(ref.points, 4);
+  const types = (await S.listCardActivity(amjad.cardToken)).map((a) => a.type);
+  assert.equal(types.filter((t) => t === 'ref_bonus').length, 3);
+});
+
+test('bring a friend settings are clamped and the cap can drop extra bonuses', () => {
+  const s = L.referralSettings({ referral: { on: true, welcome: -3, bonus: '2', cap: 999, carry: false } });
+  assert.deepEqual(s, { on: true, welcome: 0, bonus: 2, cap: 100, carry: false });
+  const now = new Date(2026, 11, 10).getTime();
+  const r = L.referralCredit({ refMonth: L.monthKey(now), refMonthCount: 2 }, { ...s, cap: 2 }, { now });
+  assert.equal(r.units, 0); assert.equal(r.lost, 1); assert.equal(r.patch.refBanked, 0);
+  const n = L.referralCredit({ refMonth: '2026-11', refMonthCount: 2 }, { ...s, cap: 2 }, { now });
+  assert.equal(n.units, 2, 'a new month resets the count');
+});

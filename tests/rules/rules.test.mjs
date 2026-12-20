@@ -160,3 +160,42 @@ test('online ordering: only when both switches are on; customers cancel only new
   await assertFails(setDoc(doc(as(CASHIER), `businesses/${BID}/menu/m2`), { name: 'Tea', price: 1 }));
   await assertSucceeds(getDoc(doc(anon(), `businesses/${BID}/menu/m1`)));
 });
+
+// ── Bring a friend ─────────────────────────────────────────────────────
+test('bring a friend: a cardholder sets their invite code once, and cannot take someone else\'s', async () => {
+  const db = anon();
+  const make = (code) => { const b = writeBatch(db);
+    b.set(doc(db, `businesses/${BID}/refCodes/${code}`), { at: 1 });
+    b.update(doc(db, `cards/${TOKEN}`), { refCode: code });
+    b.update(doc(db, `businesses/${BID}/customers/${CID}`), { refCode: code });
+    return b.commit(); };
+  await assertSucceeds(make('ABCD2345'));
+  await assertFails(make('ABCD2346'));   // only once
+  await assertFails(setDoc(doc(db, `businesses/${BID}/refCodes/bad`), { at: 1 }));
+  await assertFails(setDoc(doc(db, `businesses/${BID}/refCodes/ZZZZ2345`), { at: 1, owner: 'x' }));
+});
+test('bring a friend: an existing code cannot be copied onto another card', async () => {
+  await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), `businesses/${BID}/refCodes/TAKEN234`), { at: 1 }); });
+  await assertFails(updateDoc(doc(anon(), `cards/${TOKEN}`), { refCode: 'TAKEN234' }));
+});
+test('bring a friend: a referred join is pending and earns nothing; forged referral fields are rejected', async () => {
+  await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), `businesses/${BID}/refCodes/REAL2345`), { at: 1 }); });
+  const join = (phone, cid, token, extra, seq = 3) => {
+    const db = anon(); const b = writeBatch(db);
+    b.set(doc(db, `businesses/${BID}/customers/${cid}`), { firstName: 'F', phone, businessId: BID, points: 50, lifetimePoints: 50, visits: 0, spend: 0, redeemedCount: 0, lastVisitAt: null, cardToken: token, source: 'qr', ...extra });
+    b.set(doc(db, `businesses/${BID}/phones/${phone}`), { at: 1 });
+    b.set(doc(db, `cards/${token}`), { businessId: BID, customerId: cid, points: 50, refWelcome: 1 });
+    b.update(doc(db, `businesses/${BID}`), { memberSeq: seq });
+    b.set(doc(db, `stats/${BID}`), { statCustomers: increment(1) }, { merge: true });
+    return b.commit();
+  };
+  await assertSucceeds(join('+963955000201', 'cidRef00000000001', 'tokRef0000000000000000001', { referredBy: 'REAL2345', refStatus: 'pending' }, 2));
+  await assertFails(join('+963955000202', 'cidRef00000000002', 'tokRef0000000000000000002', { referredBy: 'FAKE2345', refStatus: 'pending' }));
+  await assertFails(join('+963955000203', 'cidRef00000000003', 'tokRef0000000000000000003', { referredBy: 'REAL2345', refStatus: 'done' }));
+  await assertFails(join('+963955000204', 'cidRef00000000004', 'tokRef0000000000000000004', { refBanked: 40 }));
+  await assertFails(join('+963955000205', 'cidRef00000000005', 'tokRef0000000000000000005', { refCode: 'REAL2345' }));
+});
+test('bring a friend: staff can record the referral on the first paid visit', async () => {
+  await assertSucceeds(updateDoc(doc(as(CASHIER), `businesses/${BID}/customers/${CID}`), { points: 610, lifetimePoints: 610, refCount: 1, refMonth: '2026-12', refMonthCount: 1, refBanked: 0 }));
+  await assertFails(updateDoc(doc(anon(), `businesses/${BID}/customers/${CID}`), { refBanked: 5 }));
+});

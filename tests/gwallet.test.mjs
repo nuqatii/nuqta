@@ -312,3 +312,11 @@ test('campaign messages reach Apple Wallet too: the pass "Messages" line changes
   const news = pj.storeCard.backFields.find((f) => f.key === 'news');
   assert.equal(news.value, 'Urban Coffee — Double stamps today!'); assert.equal(news.changeMessage, '%@');
 });
+
+test('bring a friend: a welcome gift line shows until the first purchase', () => {
+  const o = buildObject({ issuerId: ISS, token: TOKEN, card: { ...CARD, points: 0, refWelcome: 1 }, business: BIZ, rewards: REWARDS, siteUrl: 'https://x.io/' });
+  const m = o.textModulesData.find((x) => x.id === 'refgift');
+  assert.ok(m); assert.match(m.body, /1/);
+  const after = buildObject({ issuerId: ISS, token: TOKEN, card: { ...CARD, refWelcome: 0 }, business: BIZ, rewards: REWARDS, siteUrl: 'https://x.io/' });
+  assert.equal(after.textModulesData.find((x) => x.id === 'refgift'), undefined);
+});
