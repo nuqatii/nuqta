@@ -46,7 +46,7 @@ export async function seedDemo(db, auth) {
     { id: 'gold',   name: 'Gold',   nameAr: 'ذهبي',   min: 3000, color: '#C9A227', benefits: 'أولوية في حجز الطاولات' },
     { id: 'vip',    name: 'VIP',    nameAr: 'VIP',    min: 6000, color: '#2B1B17', benefits: 'بيتزا كبيرة مجانية كل شهر' },
   ];
-  const program = { type: 'points', per: 10, earn: 1, goal: 0, welcomeBonus: 50 };
+  const program = { type: 'points', per: 10, earn: 1, goal: 0, welcomeBonus: 50, referral: { on: true, welcome: 50, bonus: 100, cap: 5, carry: true } };
   const rewards = [
     { id: 'rw_drink',   name: 'Free soft drink',  nameAr: 'مشروب غازي مجاني',  cost: 150,  value: 150,  description: 'أي علبة من البراد' },
     { id: 'rw_garlic',  name: 'Garlic bread',     nameAr: 'خبز بالثوم',         cost: 300,  value: 350,  description: '' },
@@ -79,6 +79,15 @@ export async function seedDemo(db, auth) {
       redeemedCount: 0, tierId: 'bronze', source: R() < 0.8 ? 'qr' : 'staff', _plannedVisits: isMaya ? 14 : visits,
     });
   }
+
+  // Bring a friend: Maya shared her invite link. Two friends have visited; a few joined this week and haven't visited yet.
+  const MAYA_CODE = 'MAYA2345';
+  customers[0].refCode = MAYA_CODE;
+  customers.forEach((c, i) => {
+    if (i % 50 === 7) Object.assign(c, { _plannedVisits: 0, joinedAt: NOW - (1 + (i % 6)) * DAY, source: 'qr', referredBy: MAYA_CODE, refStatus: 'pending' });
+    if (i % 100 === 13) Object.assign(c, { source: 'qr', referredBy: MAYA_CODE, refStatus: 'done', referrerId: 'cust_maya' });
+  });
+  customers[0].refCount = customers.filter((c) => c.refStatus === 'done').length;
 
   const staffPool = [DEMO_ACCOUNTS.staff, DEMO_ACCOUNTS.staff, DEMO_ACCOUNTS.manager, DEMO_ACCOUNTS.owner];
   const events = [];
@@ -159,7 +168,9 @@ export async function seedDemo(db, auth) {
     const { _plannedVisits, id, ...doc } = c;
     set(`businesses/${bid}/customers/${id}`, doc);
     set(`businesses/${bid}/phones/${c.phone}`, { at: c.joinedAt });
-    set(`cards/${c.cardToken}`, { businessId: bid, customerId: id, memberNumber: c.memberNumber, passId: `${bid}.${c.memberNumber}`, qrValue: c.scanId, barcodeValue: c.memberNumber, walletStatus: 'none', joinedAt: c.joinedAt, points: c.points, lifetimePoints: c.lifetimePoints, visits: c.visits, tierId: c.tierId, firstName: c.firstName, updatedAt: NOW, profile: { lastName: c.lastName, email: c.email, birthday: c.birthday, marketingConsent: c.marketingConsent, preferredChannel: c.preferredChannel } });
+    if (c.refCode) set(`businesses/${bid}/refCodes/${c.refCode}`, { at: NOW - 20 * DAY });
+    set(`cards/${c.cardToken}`, { businessId: bid, customerId: id, memberNumber: c.memberNumber, passId: `${bid}.${c.memberNumber}`, qrValue: c.scanId, barcodeValue: c.memberNumber, walletStatus: 'none', joinedAt: c.joinedAt, points: c.points, lifetimePoints: c.lifetimePoints, visits: c.visits, tierId: c.tierId, firstName: c.firstName, updatedAt: NOW,
+      ...(c.refCode ? { refCode: c.refCode } : {}), refCount: c.refCount || 0, ...(c.refStatus === 'pending' ? { refWelcome: program.referral.welcome } : {}), profile: { lastName: c.lastName, email: c.email, birthday: c.birthday, marketingConsent: c.marketingConsent, preferredChannel: c.preferredChannel } });
   }
 
   // ── Urban Coffee (second tenant, stamp card) ──────────

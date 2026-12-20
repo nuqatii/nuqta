@@ -6,6 +6,7 @@ import { esc, icon, $, readImage, showError, qrSvg, copyText, CARD_ICONS, legalL
 import { CONFIG } from '../config.js';
 import { renderCard } from '../ui/card.js';
 import { baseUrl } from '../config.js';
+import { track } from '../analytics.js';
 
 export const PALETTES = [
   { bg: '#0F6E5C', secondary: '#E8A33D', text: '#FFFFFF' }, { bg: '#B3261E', secondary: '#F2B544', text: '#FFFFFF' },
@@ -159,6 +160,7 @@ export default function onboarding(ctx, root, onDone) {
         design: { icon: st.icon, layout: st.program.type === 'stamps' || st.program.type === 'visits' ? 'stamps' : 'classic', programName: '', programNameAr: '' },
         firstReward: { name: st.reward.name, nameAr: lang === 'ar' ? st.reward.name : '', cost: st.reward.cost },
       });
+      track('signup-business-created');
       success(b);
     } catch (e) { showError(e); st.busy = false; $('#next').disabled = false; }
   }

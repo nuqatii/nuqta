@@ -27,8 +27,8 @@ export const DEFAULT_FAQ = [
   },
   {
     q: { en: 'How much does it cost? Is there a free trial?', ar: 'كم التكلفة؟ وهل توجد تجربة مجانية؟' },
-    a: { en: 'Every new business starts with a free trial, with all features included. After the trial you continue on a monthly plan. Message us on WhatsApp for the current prices.',
-      ar: 'يبدأ كل نشاط جديد بتجربة مجانية تشمل كل الميزات، وبعدها تستمر باشتراك شهري. راسلنا على واتساب لمعرفة الأسعار الحالية.' },
+    a: { en: 'Every new business starts with a free trial, with all features included. After the trial you continue on a monthly plan: Basic for 1 to 3 branches, Enterprise for 4 or more. The prices are in the Prices section of this page.',
+      ar: 'يبدأ كل نشاط جديد بتجربة مجانية تشمل كل الميزات، وبعدها تستمر باشتراك شهري: الأساسية من فرع إلى 3 فروع، والمؤسسات لـ 4 فروع أو أكثر. الأسعار في قسم «الأسعار» في هذه الصفحة.' },
   },
   {
     q: { en: 'How do I pay?', ar: 'كيف أدفع؟' },
@@ -42,8 +42,8 @@ export const DEFAULT_FAQ = [
   },
   {
     q: { en: 'Can I send offers to my customers?', ar: 'هل يمكنني إرسال عروض لزبائني؟' },
-    a: { en: 'Yes. Choose a group, such as new customers, regulars or people who haven’t visited in a while, and write your offer. You can send it on WhatsApp, or as a message on the card in Google Wallet that arrives as a notification on the phone.',
-      ar: 'نعم. اختر مجموعة مثل الزبائن الجدد أو الدائمين أو من غاب منذ فترة، واكتب عرضك. يمكنك إرساله عبر واتساب، أو كرسالة على البطاقة في محفظة Google تصل كإشعار على الهاتف.' },
+    a: { en: 'Yes. Choose a group, such as new customers, regulars or people who haven’t visited in a while, and write your offer. You can send it on WhatsApp, or as a message on the card in Google Wallet or Apple Wallet that arrives as a notification on the phone.',
+      ar: 'نعم. اختر مجموعة مثل الزبائن الجدد أو الدائمين أو من غاب منذ فترة، واكتب عرضك. يمكنك إرساله عبر واتساب، أو كرسالة على البطاقة في محفظة Google أو Apple Wallet تصل كإشعار على الهاتف.' },
   },
   {
     q: { en: 'Is my customers’ data private?', ar: 'هل بيانات زبائني خاصة؟' },

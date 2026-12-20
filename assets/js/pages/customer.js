@@ -1,9 +1,9 @@
 // Customer experience: join via QR (?b=slug) and the digital card app (?c=token). No login.
 import { getService } from '../data/index.js';
-import { CONFIG, walletFnUrl, appleFnUrl } from '../config.js';
+import { CONFIG, walletFnUrl, appleFnUrl, baseUrl } from '../config.js';
 import { t, setLang, lang, fmtNum, fmtDate, fmtTime, ago, unitWord, tierName, rewardName, programName, appName, fmtMoney } from '../core/i18n.js';
-import { tierFor, nextTier, CHANNELS, canOperate, stampGoal, stampState, readyCount, isStampy, priceOrder, ORDER_OPEN, DAY, deliveryAreas, leadOf, asapOk, orderSlots, isDelivery } from '../core/loyalty.js';
-import { esc, icon, $, showError, toast, modal, qrSvg, errText, legalLink, legalLinks } from '../ui/ui.js';
+import { tierFor, nextTier, CHANNELS, canOperate, stampGoal, stampState, readyCount, isStampy, priceOrder, ORDER_OPEN, DAY, deliveryAreas, leadOf, asapOk, orderSlots, isDelivery, referralSettings } from '../core/loyalty.js';
+import { esc, icon, $, showError, toast, modal, qrSvg, errText, legalLink, legalLinks, copyText, waLink } from '../ui/ui.js';
 import { renderCard } from '../ui/card.js';
 import { EV_ICON, eventTitle, signed, evName } from './biz-common.js';
 import { wallet, snapshot } from '../core/wallet.js';
@@ -78,6 +78,9 @@ async function join(slug) {
   applyLang(b.lang); brand(b);
   const unit = unitWord(b.program, b.currency);
   const paused = !canOperate(b);
+  // Bring a friend: joined from a friend's invite link (?r=CODE). Only a real code counts.
+  const rc = referralSettings(b.program);
+  const ref = qs.get('r') && !paused && (await S.inviteValid(b.id, qs.get('r'), b.program)) ? qs.get('r').toUpperCase() : '';
 
   const draw = () => {
     root.className = 'cust'; root.style.setProperty('--cb', b.colors?.bg || '#0F6E5C'); root.style.paddingBottom = '24px';
@@ -90,6 +93,7 @@ async function join(slug) {
       <p>${t('join_sub', { unit: esc(unit) })}${b.program.welcomeBonus ? ' ' + t('join_bonus', { n: fmtNum(b.program.welcomeBonus), unit: esc(unit) }) : ''}</p>
     </header>
     <div class="cust-body">
+      ${ref ? `<div class="note" style="background:var(--ok-tint);color:var(--ok)">${icon('heart')}<span><b>${t('rf_join_title')}</b><br><span class="small">${rc.welcome ? t('rf_join_sub', { n: fmtNum(rc.welcome), unit: esc(unit) }) : t('rf_join_sub0')}</span></span></div>` : ''}
       ${paused ? `<div class="note">${icon('info')}<span>${t('c_paused')}</span></div>` : `
       <form class="form" id="jf" novalidate>
         <label class="field"><span>${t('first_name')}</span><input class="input" name="firstName" autocomplete="given-name" required maxlength="40" style="min-height:52px"></label>
@@ -107,7 +111,7 @@ async function join(slug) {
     f.onsubmit = async (e) => {
       e.preventDefault(); const btn = f.querySelector('[type=submit]'); btn.disabled = true; $('#err').innerHTML = '';
       try {
-        const r = await S.joinProgram(slug, { firstName: f.firstName.value, phone: f.phone.value, email: f.email.value, birthday: f.birthday.value, marketingConsent: true });
+        const r = await S.joinProgram(slug, { firstName: f.firstName.value, phone: f.phone.value, email: f.email.value, birthday: f.birthday.value, marketingConsent: true, ref });
         wallet.save(r.cardToken, b.id, null);
         location.replace(`rewards.html?c=${r.cardToken}&welcome=1`);
       } catch (err) {
@@ -170,11 +174,13 @@ async function cardApp(token) {
     const wb = walletButtons(token, c, S.mode === 'firebase');
     return `${welcome ? `<div class="note" style="background:var(--ok-tint);color:var(--ok)">${icon('check')}<span><b>${t('join_welcome', { program: esc(programName(b)) })}</b><br><span class="small">${t('w_saved')}</span></span></div>` : ''}
       ${!canOperate(b) ? `<div class="note">${icon('info')}<span>${t('c_paused')}</span></div>` : ''}
+      ${c.refWelcome > 0 && canOperate(b) ? `<div class="note" style="background:var(--ok-tint);color:var(--ok)">${icon('heart')}<span><b>${t('rf_gift_waiting', { n: fmtNum(c.refWelcome), unit: esc(unit()) })}</b><br><span class="small">${t('rf_gift_waiting_sub')}</span></span></div>` : ''}
       ${renderCard({ business: b, card: c, rewardsReady: readyN(), goal: stampGoal(b.program, live()) })}
       ${wb.html}
       ${st && st.ready ? `<button class="btn primary lg block" data-tab="rewards">${icon('gift')}${st.ready === 1 ? t('c_rewards_count_one') : t('c_rewards_count', { n: fmtNum(st.ready) })}</button>` : ''}
       ${data.ordering ? `<button class="btn lg block" id="goorder">${icon('bag')}${t('o_order_now')}</button>` : ''}
       <p class="small muted" style="text-align:center">${t('c_show_staff')}</p>
+      ${invitePanel()}
       ${openCodes().length ? `<section class="panel"><div class="panel-h"><h3>${t('c_open_codes')}</h3></div><div class="panel-b"><ul class="list">${openCodes().map((r) => `<li><span class="grow"><span class="t">${esc(evName(r))}</span><span class="s">${t('c_code_exp', { t: fmtTime(r.expiresAt) })}</span></span><button class="btn sm" data-show="${esc(r.id)}">${esc(r.id)}</button></li>`).join('')}</ul></div></section>` : ''}
       ${st && live().length ? `<section class="panel"><div class="panel-b stack" style="gap:8px"><b>${t('c_next_reward')}</b><div class="progress-line"><i style="width:${(st.progress / st.goal) * 100}%"></i></div><span class="small muted">${fmtNum(st.progress)}/${fmtNum(st.goal)} · ${t('c_stamps_left', { n: fmtNum(st.left) })}</span></div></section>` : ''}
       ${(b.tiers || []).length > 1 ? `<section class="panel"><div class="panel-b stack" style="gap:8px">
@@ -186,6 +192,34 @@ async function cardApp(token) {
         <div class="row" style="gap:8px"><button class="btn block" disabled>${icon('card')}Apple Wallet</button><button class="btn block" disabled>${icon('card')}Google Wallet</button></div>
         <p class="tiny muted" style="text-align:center">${t('c_wallet_soon')} · ${t('c_save_card')}</p>
       </div></section>`}`;
+  }
+  // Bring a friend: the member's own invite link, to share in a WhatsApp group.
+  function invitePanel() {
+    const r = referralSettings(b.program); const c = data.card;
+    if (!r.on || !canOperate(b)) return '';
+    return `<section class="panel"><div class="panel-b stack" style="gap:10px">
+      <b>${icon('users')} ${t('rf_card_title')}</b>
+      <span class="small muted">${t(r.welcome ? 'rf_card_sub' : 'rf_card_sub0', { w: fmtNum(r.welcome), b: fmtNum(r.bonus), unit: esc(unit()) })}${r.cap ? ' ' + t('rf_card_cap', { n: fmtNum(r.cap) }) : ''}</span>
+      <button class="btn primary block" id="invite">${icon('send')}${t('rf_share_btn')}</button>
+      ${c.refCount ? `<span class="small">${c.refCount === 1 ? t('rf_card_count_one') : t('rf_card_count', { n: fmtNum(c.refCount) })}</span>` : ''}
+      ${c.refBanked ? `<span class="small muted">${t('rf_card_banked', { n: fmtNum(c.refBanked * r.bonus), unit: esc(unit()) })}</span>` : ''}
+    </div></section>`;
+  }
+  async function shareInvite(btn) {
+    btn.disabled = true;
+    try {
+      const code = data.card.refCode || (await S.myInviteCode(token));
+      data.card.refCode = code;
+      const r = referralSettings(b.program);
+      const url = `${baseUrl()}rewards.html?b=${encodeURIComponent(b.slug)}&r=${code}`;
+      const text = t(r.welcome ? 'rf_share_msg' : 'rf_share_msg0', { biz: b.name, n: fmtNum(r.welcome), unit: unit() }) + '\n' + url;
+      if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+      modal({ title: t('rf_card_title'), body: `<div class="stack" style="gap:10px"><p class="small muted">${t('rf_share_how')}</p><input class="input ltr" readonly value="${esc(url)}">
+        <a class="btn primary block wa" href="${esc(waLink('', text))}" target="_blank" rel="noopener">${icon('whatsapp')}${t('rf_share_wa')}</a>
+        <button class="btn block" id="rfcopy">${icon('copy')}${t('rf_copy')}</button></div>`,
+        onMount: (m) => { m.querySelector('#rfcopy').onclick = () => copyText(text); } });
+    } catch (e) { showError(e); }
+    finally { btn.disabled = false; }
   }
   function rewardsTab() {
     const c = data.card; const avail = ready(); const locked = live().filter((r) => c.points < r.cost); const st = ss();
@@ -386,6 +420,7 @@ async function cardApp(token) {
       try { await S.cancelMyOrder(token, x.dataset.ocancel); } catch (e) { showError(e); }
     }));
     $('#goorder')?.addEventListener('click', () => { tab = 'order'; location.hash = 'order'; render(); });
+    $('#invite')?.addEventListener('click', (e) => shareInvite(e.currentTarget));
     root.querySelectorAll('[data-redeem]').forEach((x) => (x.onclick = () => redeem(x.dataset.redeem)));
     root.querySelectorAll('[data-show]').forEach((x) => (x.onclick = () => { const r = reds.find((y) => y.id === x.dataset.show); showCode({ code: r.id, rewardName: r.rewardName, expiresAt: r.expiresAt }); }));
     const pf = $('#pf');

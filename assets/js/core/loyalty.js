@@ -228,8 +228,9 @@ export function newlyUnlocked(rewards, before, after, now = Date.now()) {
 
 // ── Purchase (the heart of checkout) ────────────────────────
 // Returns the full set of field changes so every backend applies identical math.
-export function applyPurchase({ customer, program, tiers, rewards, amount, qty, now = Date.now() }) {
-  const earned = earnFor(program, { amount, qty });
+// `extra` = units added on top of what the purchase earns (a friend's welcome stamps, a referrer's carried-over bonus).
+export function applyPurchase({ customer, program, tiers, rewards, amount, qty, now = Date.now(), extra = 0 }) {
+  const earned = earnFor(program, { amount, qty }) + Math.max(0, Math.floor(Number(extra) || 0));
   const before = customer.points || 0;
   const after = before + earned;
   const lifetime = (customer.lifetimePoints || 0) + earned;
@@ -248,6 +249,41 @@ export function applyPurchase({ customer, program, tiers, rewards, amount, qty, 
     unlocked: newlyUnlocked(rewards, before, after, now),
     tierUp: newTier && oldTier && newTier.id !== oldTier.id ? newTier : null,
   };
+}
+
+// ── Referrals (bring a friend) ──────────────────────────────
+// A cardholder shares an invite link (rewards.html?b=<slug>&r=<code>). The friend joins with 0 extra units
+// and a note that a welcome gift is waiting. Nothing is earned at sign-up: on the friend's FIRST purchase the
+// friend gets `welcome` units on top of the purchase, and the referrer gets `bonus` units, up to `cap` friends
+// per calendar month (0 = no limit). With `carry` on, bonuses over the cap wait for the next month.
+export const REFERRAL_DEFAULT = { on: false, welcome: 1, bonus: 1, cap: 5, carry: true };
+const int0 = (v, max, dflt) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : dflt; };
+export function referralSettings(program) {
+  const r = { ...REFERRAL_DEFAULT, ...(program?.referral || {}) };
+  return { on: !!r.on, welcome: int0(r.welcome, 1000, 1), bonus: int0(r.bonus, 1000, 1), cap: int0(r.cap, 100, 5), carry: r.carry !== false };
+}
+export const referralOn = (program) => referralSettings(program).on;
+export const REF_CODE_RE = /^[A-HJ-NP-Z2-9]{8}$/;
+export const referralCode = () => randomString(8, SAFE);
+export const monthKey = (ts = Date.now()) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+// Joined from a friend's link and has not had a purchase yet ("joined, not visited yet").
+export const referralWaiting = (c) => !!c?.referredBy && !(c.visits > 0);
+// What the referrer gets. Banked bonuses from earlier months are paid first, as far as this month's cap allows.
+// newFriend = a referred friend just made their first purchase; false = only release banked bonuses.
+export function referralCredit(referrer, cfg, { now = Date.now(), newFriend = true } = {}) {
+  const m = monthKey(now);
+  let count = referrer?.refMonth === m ? Math.max(0, referrer.refMonthCount || 0) : 0;
+  let bank = Math.max(0, Math.floor(referrer?.refBanked || 0));
+  const room = () => (cfg.cap > 0 ? Math.max(0, cfg.cap - count) : Infinity);
+  const released = Math.min(bank, room()); bank -= released; count += released;
+  let paidNow = 0, banked = 0, lost = 0;
+  if (newFriend) {
+    if (room() > 0) { paidNow = 1; count++; } else if (cfg.carry) { banked = 1; bank++; } else lost = 1;
+  }
+  const units = (released + paidNow) * cfg.bonus;
+  const patch = { refMonth: m, refMonthCount: count, refBanked: bank };
+  if (newFriend) patch.refCount = Math.max(0, referrer?.refCount || 0) + 1;
+  return { units, released, paidNow, banked, lost, patch };
 }
 
 // ── Segments ────────────────────────────────────────────────

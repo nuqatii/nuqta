@@ -4,6 +4,8 @@ import { t, setLang, lang, appName } from '../core/i18n.js';
 import { esc, icon, showError, toast, $, legalLink, legalLinks } from '../ui/ui.js';
 import { renderCard } from '../ui/card.js';
 import { DEMO_ACCOUNTS, DEMO_CARD, DEMO_CARD_UC } from '../data/demo-seed.js';
+import { whatsappUrl } from '../core/faq.js';
+import { track, trackPage } from '../analytics.js';
 
 const S = await getService();
 const root = document.getElementById('root');
@@ -43,7 +45,7 @@ function render() {
   </section>
   <section class="auth-form" style="position:relative">
     <button class="btn ghost sm lang-btn" id="lang">${icon('globe')}${t('switch_lang')}</button>
-    <div><h1>${t(isUp ? 'signup_title' : 'signin_title')}</h1></div>
+    <div><h1>${t(isUp ? 'signup_title' : 'signin_title')}</h1>${isUp ? `<p class="small" style="color:var(--ok);margin:6px 0 0">${t('su_trial', { n: trialDays })}</p>` : ''}</div>
     <form class="form" id="f" novalidate>
       ${isUp ? `<label class="field"><span>${t('your_name')}</span><input class="input" name="name" autocomplete="name" required></label>` : ''}
       <label class="field"><span>${t('email')}</span><input class="input" name="email" type="email" autocomplete="email" required dir="ltr"></label>
@@ -80,7 +82,7 @@ function render() {
     e.preventDefault();
     const f = e.target; const btn = f.querySelector('[type=submit]'); btn.disabled = true;
     try {
-      if (isUp) await S.signUp(f.email.value, f.password.value, f.name.value.trim());
+      if (isUp) { await S.signUp(f.email.value, f.password.value, f.name.value.trim()); await track('signup-account-created'); }
       else await S.signIn(f.email.value, f.password.value);
       await routeAfterLogin();
     } catch (err) { showError(err); btn.disabled = false; }
@@ -106,6 +108,7 @@ function renderVerify() {
     <p>${t('vf_sent', { email: `<b class="ltr">${esc(u?.email || '')}</b>` })}</p>
     <p class="small muted">${t('vf_once')}</p>
     <div class="note">${icon('info')}<span>${t('vf_spam')}</span></div>
+    <a class="btn wa block" href="${whatsappUrl(lang)}" target="_blank" rel="noopener">${icon('whatsapp')}${t('vf_help')}</a>
     <button class="btn primary lg block" id="vfDone">${t('vf_done')}</button>
     <button class="btn block" id="vfResend">${t('vf_resend')}</button>
     <p class="small muted" style="text-align:center">${t('vf_wrong')} <a href="#" id="vfOut">${t('vf_signout')}</a></p>
@@ -131,5 +134,9 @@ function renderVerify() {
   $('#vfOut').onclick = async (e) => { e.preventDefault(); clearInterval(verifyTimer); await S.signOut(); view = 'signup'; render(); };
 }
 
+// Trial length for the sign-up page (the admin can change it); 30 days until it loads.
+let trialDays = 30;
+S.platformSettings().then((p) => { if (p.trialDays && p.trialDays !== trialDays) { trialDays = p.trialDays; if (view === 'signup' && document.getElementById('f')) render(); } }).catch(() => {});
+
 if (S.auth.current() && !new URLSearchParams(location.search).has('view')) await routeAfterLogin();
-else render();
+else { render(); if (view === 'signup') trackPage(); }

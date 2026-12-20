@@ -1,5 +1,5 @@
 import { t, fmtNum, lang, tierName } from '../core/i18n.js';
-import { AUTO_SEGMENTS, autoSegment, matchesRules, presetSegments, RULE_FIELDS } from '../core/loyalty.js';
+import { AUTO_SEGMENTS, autoSegment, matchesRules, presetSegments, RULE_FIELDS, referralWaiting } from '../core/loyalty.js';
 import { esc, icon, $, modal, showError, toast, confirmBox, avatar, fullName } from '../ui/ui.js';
 import { SEG_COLOR } from './biz-customers.js';
 
@@ -7,6 +7,9 @@ import { SEG_COLOR } from './biz-customers.js';
 //   auto_<name> → automatic group, preset_<id> → ready-made, otherwise a saved custom segment id.
 export function segmentMembers(key, customers, tiers, custom = []) {
   if (!key || key === 'all') return customers;
+  // Bring a friend: joined from a friend's invite link, no purchase yet. They drop out after their first scan.
+  if (key === 'ref_waiting') return customers.filter(referralWaiting);
+  if (key === 'ref_joined') return customers.filter((c) => c.referredBy);
   if (key.startsWith('auto_')) { const s = key.slice(5); return customers.filter((c) => autoSegment(c, tiers) === s); }
   const seg = presetSegments().find((p) => p.id === key) || custom.find((s) => s.id === key);
   return seg ? customers.filter((c) => matchesRules(c, seg.rules)) : [];
@@ -16,6 +19,7 @@ export function segmentOptions(custom) {
   return [
     { group: t('crm_auto'), items: AUTO_SEGMENTS.map((s) => ({ key: 'auto_' + s, label: t('seg_' + s) })) },
     { group: t('crm_presets'), items: presetSegments().map((p) => ({ key: p.id, label: name(p) })) },
+    { group: t('rf_group'), items: [{ key: 'ref_waiting', label: t('seg_ref_waiting') }, { key: 'ref_joined', label: t('seg_ref_joined') }] },
     ...(custom.length ? [{ group: t('crm_custom'), items: custom.map((s) => ({ key: s.id, label: s.name })) }] : []),
   ];
 }

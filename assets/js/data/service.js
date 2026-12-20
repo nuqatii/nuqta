@@ -17,6 +17,7 @@ const profileOf = (c) => ({ lastName: c.lastName || '', email: c.email || '', bi
 const cardFields = (c) => ({
   points: c.points || 0, lifetimePoints: c.lifetimePoints || 0, visits: c.visits || 0,
   tierId: c.tierId || null, firstName: c.firstName || '', updatedAt: now(),
+  refCount: c.refCount || 0, refBanked: c.refBanked || 0,   // bring-a-friend: friends who visited, bonuses waiting for next month
 });
 // Public, non-sensitive part of an activity event.
 const publicEvent = (e) => ({
@@ -220,6 +221,10 @@ export function createService({ db, auth, mode }) {
       if (!phone) fail('invalid-phone');
       if (!L.validEmail(email)) fail('invalid-email');
       if (await db.exists(P.sub(bid, 'phones', phone))) fail('already-member');
+      // Joined from a friend's invite link: only a code that really exists counts (an unknown code is ignored).
+      let ref = null;
+      const rawRef = String(data.ref || '').trim().toUpperCase();
+      if (source === 'qr' && L.REF_CODE_RE.test(rawRef)) ref = (await db.exists(P.sub(bid, 'refCodes', rawRef)).catch(() => false)) ? rawRef : null;
       const cid = db.newId() + L.randomString(8);
       const token = L.cardToken();
       const scanId = 'NQ' + L.randomString(10, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789');
@@ -233,6 +238,7 @@ export function createService({ db, auth, mode }) {
         const tier = L.tierFor(b.tiers, bonus);
         const t = now();
         const memberNumber = L.memberNumber(seq);
+        const rc = L.referralSettings(b.program); const referred = !!(ref && rc.on);
         const customer = {
           firstName, lastName: L.clampStr(data.lastName, 40), phone, email,
           birthday: /^\d{4}-\d{2}-\d{2}$/.test(data.birthday || '') ? data.birthday : '', gender: data.gender || '', notes: '',
@@ -240,11 +246,14 @@ export function createService({ db, auth, mode }) {
           memberNumber, cardToken: token, scanId, businessId: bid,
           joinedAt: t, lastVisitAt: null, visits: 0, spend: 0, points: bonus, lifetimePoints: bonus,
           redeemedCount: 0, tierId: tier?.id || null, source,
+          // Nothing is earned at sign-up: the welcome gift comes with the first purchase (see recordPurchase).
+          ...(referred ? { referredBy: ref, refStatus: 'pending' } : {}),
         };
         const card = {
           businessId: bid, customerId: cid, memberNumber, passId: `${bid}.${memberNumber}`,
           qrValue: scanId, barcodeValue: memberNumber, walletStatus: 'none', joinedAt: t,
           ...cardFields(customer), profile: profileOf(customer),
+          ...(referred ? { refWelcome: rc.welcome } : {}),
         };
         const ev = { customerId: cid, type: 'join', points: bonus, balance: bonus, amount: 0, at: t, staffUid: u?.uid || null, staffName: u?.name || null, source };
         const evId = db.newId();
@@ -255,7 +264,7 @@ export function createService({ db, auth, mode }) {
         tx.set(`cards/${token}/activity/${evId}`, publicEvent(ev));
         tx.update(P.biz(bid), { memberSeq: seq });
         tx.set(P.stats(bid), { statCustomers: db.inc(1) }, { merge: true });
-        return { customerId: cid, cardToken: token, memberNumber };
+        return { customerId: cid, cardToken: token, memberNumber, referred };
       });
     },
 
@@ -266,27 +275,61 @@ export function createService({ db, auth, mode }) {
       if (!Number.isFinite(amount)) fail('invalid-amount');
       const rewards = await db.list(P.sub(bid, 'rewards'));
       const u = user();
+      // Bring a friend: on a referred friend's first purchase, find who invited them (by their invite code).
+      const c0 = await db.get(P.sub(bid, 'customers', customerId));
+      let referrerId = null;
+      if (c0?.referredBy && c0.refStatus === 'pending') {
+        const [rr] = await db.list(P.sub(bid, 'customers'), { where: [['refCode', '==', c0.referredBy]], limit: 1 }).catch(() => []);
+        if (rr && rr.id !== customerId) referrerId = rr.id;
+      }
       return db.transaction(async (tx) => {
         const b = await tx.get(P.biz(bid));
         const c = await tx.get(P.sub(bid, 'customers', customerId));
+        const rr = referrerId ? await tx.get(P.sub(bid, 'customers', referrerId)) : null;
         if (!b || !c) fail('not-found');
         if (!L.canOperate(b)) fail(b.status === 'suspended' ? 'business-suspended' : 'subscription-ended');
         if (b.program.type !== 'visits' && b.program.type !== 'stamps' && amount <= 0) fail('invalid-amount');
         const t = now();
-        const r = L.applyPurchase({ customer: c, program: b.program, tiers: b.tiers, rewards, amount, qty, now: t });
+        const rc = L.referralSettings(b.program);
+        const firstVisit = !!(c.referredBy && c.refStatus === 'pending' && !(c.visits > 0));
+        const welcome = firstVisit && rc.on && rr ? rc.welcome : 0;   // only for a real invite from another member
+        // This customer's own bonuses that waited for a new month (they reached the cap earlier).
+        const own = rc.on && (c.refBanked || 0) > 0 ? L.referralCredit(c, rc, { now: t, newFriend: false }) : null;
+        const extra = welcome + (own?.units || 0);
+        const r = L.applyPurchase({ customer: c, program: b.program, tiers: b.tiers, rewards, amount, qty, now: t, extra });
+        const base = r.earned - extra;
+        const patch = { ...r.patch, ...(own ? own.patch : {}), ...(firstVisit ? { refStatus: 'done', referrerId: rr ? rr.id : null } : {}) };
+        const merged = { ...c, ...patch };
         const evId = db.newId();
-        const ev = { customerId, type: 'purchase', amount, qty, points: r.earned, balance: r.patch.points, at: t, staffUid: u.uid, staffName: u.name || u.email, locationId };
-        tx.update(P.sub(bid, 'customers', customerId), r.patch);
-        tx.update(P.card(c.cardToken), cardFields({ ...c, ...r.patch }));
-        tx.set(P.sub(bid, 'activity', evId), ev);
-        tx.set(`cards/${c.cardToken}/activity/${evId}`, publicEvent(ev));
+        const ev = { customerId, type: 'purchase', amount, qty, points: base, balance: (c.points || 0) + base, at: t, staffUid: u.uid, staffName: u.name || u.email, locationId };
+        const events = [[evId, ev]];
+        let bal = ev.balance;
+        if (welcome) { bal += welcome; events.push([db.newId(), { customerId, type: 'ref_welcome', points: welcome, balance: bal, amount: 0, at: t + 1, staffUid: u.uid, staffName: u.name || u.email, rewardName: rr?.firstName || null }]); }
+        if (own?.units) { bal += own.units; events.push([db.newId(), { customerId, type: 'ref_bonus', points: own.units, balance: bal, amount: 0, at: t + 2, staffUid: u.uid, staffName: u.name || u.email, note: 'carried-over' }]); }
+        tx.update(P.sub(bid, 'customers', customerId), patch);
+        tx.update(P.card(c.cardToken), { ...cardFields(merged), ...(firstVisit ? { refWelcome: 0 } : {}) });
+        for (const [id, e] of events) { tx.set(P.sub(bid, 'activity', id), e); tx.set(`cards/${c.cardToken}/activity/${id}`, publicEvent(e)); }
         if (r.tierUp) {
-          const tId = db.newId(); const te = { customerId, type: 'tier', points: 0, rewardName: r.tierUp.name, rewardNameAr: r.tierUp.nameAr || null, at: t + 1, staffUid: u.uid };
+          const tId = db.newId(); const te = { customerId, type: 'tier', points: 0, rewardName: r.tierUp.name, rewardNameAr: r.tierUp.nameAr || null, at: t + 3, staffUid: u.uid };
           tx.set(P.sub(bid, 'activity', tId), te); tx.set(`cards/${c.cardToken}/activity/${tId}`, publicEvent(te));
         }
-        tx.set(P.stats(bid), { statTxns: db.inc(1), statRevenue: db.inc(amount), statPoints: db.inc(r.earned), lastActivityAt: t }, { merge: true });
-        return { id: evId, earned: r.earned, balance: r.patch.points, unlocked: r.unlocked, tierUp: r.tierUp, customer: { id: customerId, ...c, ...r.patch } };
-      }).then((r) => { pingCard(r.customer); return r; });
+        // The friend who sent the invite gets their bonus (or it waits for next month, over the monthly cap).
+        let referral = null;
+        if (firstVisit && rc.on && rr && rr.cardToken) {
+          const cr = L.referralCredit(rr, rc, { now: t });
+          const lifetime = (rr.lifetimePoints || 0) + cr.units;
+          const rp = { ...cr.patch, points: (rr.points || 0) + cr.units, lifetimePoints: lifetime, tierId: L.tierFor(b.tiers, lifetime)?.id || null };
+          tx.update(P.sub(bid, 'customers', rr.id), rp);
+          tx.update(P.card(rr.cardToken), cardFields({ ...rr, ...rp }));
+          if (cr.units) {
+            const bId = db.newId(); const be = { customerId: rr.id, type: 'ref_bonus', points: cr.units, balance: rp.points, amount: 0, at: t + 4, staffUid: u.uid, staffName: u.name || u.email, rewardName: c.firstName || null, friendId: customerId };
+            tx.set(P.sub(bid, 'activity', bId), be); tx.set(`cards/${rr.cardToken}/activity/${bId}`, publicEvent(be));
+          }
+          referral = { referrer: { id: rr.id, ...rr, ...rp }, units: cr.units, banked: cr.banked, lost: cr.lost };
+        }
+        tx.set(P.stats(bid), { statTxns: db.inc(1), statRevenue: db.inc(amount), statPoints: db.inc(r.earned + (referral?.units || 0)), lastActivityAt: t }, { merge: true });
+        return { id: evId, earned: r.earned, base, welcome, released: own?.units || 0, referral, balance: r.patch.points, unlocked: r.unlocked, tierUp: r.tierUp, customer: { id: customerId, ...merged } };
+      }).then((r) => { pingCard(r.customer); if (r.referral) pingCard(r.referral.referrer); return r; });
     },
     async adjustPoints(bid, customerId, delta, note) {
       await need(bid, 'program');
@@ -393,6 +436,12 @@ export function createService({ db, auth, mode }) {
     },
 
     // ── Public: customer side (no login) ──────────────────
+    // Join page: is this a real invite code for a business that runs bring-a-friend?
+    async inviteValid(bid, code, program) {
+      code = String(code || '').trim().toUpperCase();
+      if (!L.REF_CODE_RE.test(code) || !L.referralOn(program)) return false;
+      return db.exists(P.sub(bid, 'refCodes', code)).catch(() => false);
+    },
     async joinProgram(slug, data) {
       const b = await S.getBusinessBySlug(slug); if (!b) fail('not-found');
       return S._createMember(b.id, { ...data, marketingConsent: !!data.marketingConsent }, 'qr');
@@ -528,6 +577,25 @@ export function createService({ db, auth, mode }) {
       if (!(await S.isPlatformAdmin())) fail('permission-denied');
       const s = (await db.get('platform/settings')) || {};
       await db.set('platform/settings', { features: { ...(s.features || {}), [key]: !!on } }, { merge: true });
+    },
+    // Bring a friend: the cardholder's own invite code (made the first time they ask for their link).
+    async myInviteCode(token) {
+      const card = await db.get(P.card(token)); if (!card || card.deleted) fail('not-found');
+      if (card.refCode) return card.refCode;
+      const b = await S.getBusiness(card.businessId);
+      if (!L.referralOn(b?.program)) fail('referral-off');
+      if (!L.canOperate(b)) fail('subscription-ended');
+      for (let i = 0; i < 5; i++) {
+        const code = L.referralCode(); const path = P.sub(card.businessId, 'refCodes', code);
+        if (await db.exists(path)) continue;
+        await db.batch([
+          { op: 'set', path, data: { at: now() } },
+          { op: 'update', path: P.card(token), data: { refCode: code } },
+          { op: 'update', path: P.sub(card.businessId, 'customers', card.customerId), data: { refCode: code } },
+        ]);
+        return code;
+      }
+      fail('try-again');
     },
     async listCardActivity(token) { return db.list(`cards/${token}/activity`, { orderBy: ['at', 'desc'], limit: 50 }); },
     async listCardRedemptions(token) { return db.list(`cards/${token}/redemptions`, { orderBy: ['createdAt', 'desc'], limit: 20 }); },

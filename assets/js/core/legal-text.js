@@ -24,7 +24,7 @@ export const PRIVACY = {
       ['What we do not collect', [
         'We do not collect payment card details, your location or your contacts.',
         'The cashier’s camera is used only to scan your card’s code on the cashier’s device; no images are saved.',
-        'We do not use advertising cookies or trackers.',
+        'We do not use advertising cookies or trackers. On our public pages (home and sign-up) we count visits with GoatCounter, which uses no cookies and keeps no personal data. Loyalty cards and the business app are not counted.',
       ]],
       ['How the information is used', [
         'To run the loyalty program: show your card, add points or stamps, and let you redeem rewards.',
@@ -81,7 +81,7 @@ export const PRIVACY = {
       ['ما لا نجمعه', [
         'لا نجمع بيانات بطاقات الدفع ولا موقعك ولا جهات اتصالك.',
         'تُستخدم كاميرا الكاشير فقط لمسح رمز بطاقتك على جهاز الكاشير، ولا يتم حفظ أي صور.',
-        'لا نستخدم ملفات تعريف الارتباط الإعلانية أو أدوات التتبع.',
+        'لا نستخدم ملفات تعريف الارتباط الإعلانية أو أدوات التتبع. في صفحاتنا العامة (الرئيسية وإنشاء الحساب) نعدّ الزيارات عبر GoatCounter، وهو لا يستخدم ملفات تعريف الارتباط ولا يحفظ أي بيانات شخصية. لا تُحتسب زيارات بطاقات الولاء ولا تطبيق النشاط التجاري.',
       ]],
       ['كيف نستخدم المعلومات', [
         'لتشغيل برنامج الولاء: عرض بطاقتك وإضافة النقاط أو الأختام وتمكينك من استبدال المكافآت.',

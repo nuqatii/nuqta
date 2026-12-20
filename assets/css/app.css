@@ -570,6 +570,21 @@ a.wtile:active { transform: scale(.985); }
 .home, .home * { min-width: 0; }
 @media (max-width: 520px) { .home-card, [dir="rtl"] .home-card { transform: none; } }
 
+/* Home: free-trial line, prices, footer buttons (Dec 2026) */
+.home-trial { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; font-size: .95rem; color: var(--ok, #1E7A4C); }
+.home-trial svg { width: 18px; height: 18px; flex: none; }
+.home-plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 6px 0 14px; }
+.home-plan { display: flex; flex-direction: column; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 18px; }
+.home-plan b { font-size: 1.05rem; }
+.home-plan > span { color: var(--muted); font-size: .93rem; line-height: 1.6; }
+.home-plan .price { color: var(--ink); font-size: 1.5rem; font-weight: 800; margin-top: 4px; }
+.home-plan .price small { font-size: .55em; font-weight: 500; color: var(--muted); }
+.home-plan.trial { background: var(--brand-tint); border-color: transparent; }
+.home-plan .btn { margin-top: 8px; justify-content: center; }
+.home-foot-btns { display: flex; flex-wrap: wrap; gap: 10px; }
+@media (max-width: 860px) { .home-plans { grid-template-columns: 1fr; } }
+@media (max-width: 420px) { .home-top nav a[href="#pricing"] { display: none; } }
+
 .home-logo { display: inline-flex; align-items: center; }
 .home-logo img { height: 34px; width: auto; display: block; }
 .home-tag { margin: 0 0 10px; font-weight: 700; font-size: 1rem; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -607,10 +622,14 @@ a.wtile:active { transform: scale(.985); }
 .bday-bar > svg { width: 26px; height: 26px; flex: none; }
 .bday-bar .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .bday-bar small { color: #9C3A5D; }
+.ref-bar { background: #E6F4EF; color: #0B5546; border-color: #A9D9C8; }
+.ref-bar small { color: #2F6F60; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .chip.bday[aria-pressed="true"], :root:not([data-theme="light"]) .chip.bday.on { background: #4A1830; color: #FFC2D6; border-color: #7A2A4C; }
   :root:not([data-theme="light"]) .bday-bar { background: #3A1426; color: #FFD3E1; border-color: #6A2443; }
   :root:not([data-theme="light"]) .bday-bar small { color: #F2A9C2; }
+  :root:not([data-theme="light"]) .ref-bar { background: #10322A; color: #BFEBDC; border-color: #1E5A4B; }
+  :root:not([data-theme="light"]) .ref-bar small { color: #8FD3BD; }
 }
 
 /* Admin tabs */

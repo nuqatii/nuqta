@@ -146,6 +146,7 @@ export default async function checkout(ctx, el, { params }) {
       if (needsAmount && !(parseAmount(amount) > 0)) { const a = $('#amount', el); a.setAttribute('aria-invalid', 'true'); a.focus(); toast(t('err_invalid-amount'), 'bad'); btn.disabled = false; return; }
       const r = await ctx.S.recordPurchase(ctx.bid, { customerId: st.customer.id, amount: parseAmount(amount) || 0, qty, locationId: st.location });
       ctx.patchCustomer(r.customer);
+      if (r.referral?.referrer) ctx.patchCustomer(r.referral.referrer);
       if (isStampy(b.program)) r.earnedRewards = stampState(b.program, live, r.balance).ready - stampState(b.program, live, r.balance - r.earned).ready;
       st.result = r; st.customer = r.customer; st.resultAt = Date.now(); render();
     } catch (e) { showError(e); btn.disabled = false; }
@@ -170,6 +171,9 @@ export default async function checkout(ctx, el, { params }) {
       <p class="muted">${t('co_balance', { n: balHtml(r.balance) })}</p>
       ${isStampy(b.program) && r.earnedRewards ? `<div class="unlock">${icon('gift')} ${t('co_new_reward', { n: fmtNum(r.earnedRewards) })}</div>` : ''}
       ${r.tierUp ? `<div class="unlock">${icon('star')} ${t('co_tierup', { t: esc(tierName(r.tierUp)) })}</div>` : ''}
+      ${r.welcome ? `<div class="unlock">${icon('heart')} ${t('rf_co_welcome', { n: fmtNum(r.welcome), unit: esc(unit) })}</div>` : ''}
+      ${r.released ? `<div class="unlock">${icon('users')} ${t('rf_co_released', { n: fmtNum(r.released), unit: esc(unit) })}</div>` : ''}
+      ${r.referral ? `<p class="small muted">${r.referral.units ? t('rf_co_bonus', { name: esc(r.referral.referrer.firstName || ''), n: fmtNum(r.referral.units), unit: esc(unit) }) : r.referral.banked ? t('rf_co_banked', { name: esc(r.referral.referrer.firstName || '') }) : t('rf_co_capped', { name: esc(r.referral.referrer.firstName || '') })}</p>` : ''}
       ${giveBlock()}
       <button class="btn primary xl" id="next" style="margin-top:10px" autofocus>${t('co_new_sale')}</button>
       <a href="#/customer/${c.id}" class="small">${lang === 'ar' ? 'افتح ملف الزبون' : 'Open customer profile'}</a>

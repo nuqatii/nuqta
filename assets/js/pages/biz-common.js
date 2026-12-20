@@ -3,7 +3,7 @@ import { t, fmtNum, fmtMoney, ago, fmtDate, lang } from '../core/i18n.js';
 import { DAY } from '../core/loyalty.js';
 import { esc, icon, avatar, fullName } from '../ui/ui.js';
 
-export const EV_ICON = { join: 'plus', purchase: 'receipt', redeem: 'gift', adjust: 'edit', tier: 'star' };
+export const EV_ICON = { join: 'plus', purchase: 'receipt', redeem: 'gift', adjust: 'edit', tier: 'star', ref_welcome: 'heart', ref_bonus: 'users' };
 
 export const evName = (ev) => (lang === 'ar' && ev.rewardNameAr) || ev.rewardName || '';
 export function eventTitle(ev) {
@@ -13,6 +13,8 @@ export function eventTitle(ev) {
     case 'redeem': return t('ev_redeem', { r: evName(ev) });
     case 'adjust': return t('ev_adjust') + (ev.note ? ` — ${ev.note}` : '');
     case 'tier': return t('ev_tier', { r: evName(ev) });
+    case 'ref_welcome': return evName(ev) ? t('ev_ref_welcome', { r: evName(ev) }) : t('ev_ref_welcome_any');
+    case 'ref_bonus': return ev.note === 'carried-over' || !evName(ev) ? t('ev_ref_bonus_any') : t('ev_ref_bonus', { r: evName(ev) });
     default: return ev.type;
   }
 }
